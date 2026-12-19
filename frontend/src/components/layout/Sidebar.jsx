@@ -107,9 +107,9 @@ export default function Sidebar({
       </div>
 
       {/* Bottom Backend Status Card */}
-      <div className="space-y-3 pt-6">
-        <div className="rounded-2xl border border-sky-200/10 bg-navy-900/65 p-3.5">
-          <div className="flex items-center gap-2">
+      <div className="min-w-0 space-y-3 pt-6">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-sky-200/10 bg-navy-900/65 p-3.5">
+          <div className="flex min-w-0 items-center gap-2">
             {apiMode.mode === 'UNCONFIGURED' ? (
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
             ) : (
@@ -119,9 +119,18 @@ export default function Sidebar({
                 }`}
               />
             )}
-            <span className="text-xs font-semibold text-slate-200">{apiMode.label}</span>
+            <span className="truncate text-xs font-semibold text-slate-200">
+              {apiMode.label}
+            </span>
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+          <p
+            className={`mt-1.5 leading-relaxed text-slate-400 ${
+              apiMode.mode === 'LIVE'
+                ? 'break-all font-mono text-[10px]'
+                : 'break-words text-[11px]'
+            }`}
+            title={apiMode.mode === 'MOCK' ? undefined : apiMode.description}
+          >
             {apiMode.mode === 'MOCK'
               ? 'Simulated WinterWiseData records. Set VITE_USE_MOCK_API=false to connect Lambda #2.'
               : apiMode.description}

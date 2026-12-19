@@ -10,6 +10,7 @@ import RecommendationsView from './components/views/RecommendationsView';
 import AskWinterWiseView from './components/views/AskWinterWiseView';
 import ScheduleView from './components/views/ScheduleView';
 import { DEFAULT_GROUND_ID } from './constants/grounds';
+import { getPathForTab, getTabFromPathname } from './constants/routes';
 import {
   fetchLatestConditions,
   analyzeActivity,
@@ -21,8 +22,31 @@ import { useLocalStorage } from './hooks/useLocalStorage';
 import { getTodayInputDate } from './utils/formatters';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() =>
+    typeof window !== 'undefined' ? getTabFromPathname(window.location.pathname) : 'dashboard'
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navigateToTab = useCallback((tabId, { replace = false } = {}) => {
+    setActiveTab(tabId);
+    if (typeof window === 'undefined') return;
+    const targetPath = getPathForTab(tabId);
+    if (window.location.pathname !== targetPath) {
+      if (replace) {
+        window.history.replaceState({ tab: tabId }, '', targetPath);
+      } else {
+        window.history.pushState({ tab: tabId }, '', targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTab(getTabFromPathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const [selectedGroundId, setSelectedGroundId] = useState(DEFAULT_GROUND_ID);
   const [conditions, setConditions] = useState(null);
@@ -110,7 +134,7 @@ export default function App() {
 
       setAnalyzing(true);
       setAnalysisError(null);
-      setActiveTab('recommendations');
+      navigateToTab('recommendations');
 
       try {
         const result = await analyzeActivity(payload);
@@ -134,7 +158,7 @@ export default function App() {
         setAnalyzing(false);
       }
     },
-    [selectedGroundId, plan, simulateStale]
+    [selectedGroundId, plan, simulateStale, navigateToTab]
   );
 
   const handleAddAnalysisToSchedule = () => {
@@ -289,7 +313,7 @@ export default function App() {
   };
 
   const handleAskFollowUp = () => {
-    setActiveTab('chat');
+    navigateToTab('chat');
     if (analysis) {
       handleSendChat(
         `Give me more details about my ${analysis.activityLabel} plan at ${analysis.groundName} (${analysis.plannedWindow?.startTime}, risk score ${analysis.riskScore}/100).`
@@ -302,7 +326,7 @@ export default function App() {
       <div className="frost-grid min-h-screen">
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={navigateToTab}
           scheduleCount={schedule.length}
           hasAnalysis={Boolean(analysis)}
           mobileOpen={mobileMenuOpen}
@@ -350,7 +374,7 @@ export default function App() {
               <DashboardView
                 conditions={conditions}
                 loading={conditionsLoading}
-                onNavigate={setActiveTab}
+                onNavigate={navigateToTab}
               />
             )}
 
@@ -378,7 +402,7 @@ export default function App() {
                 onAskFollowUp={handleAskFollowUp}
                 onPlanTiming={handlePlanBetterTiming}
                 onTryAlternative={handleTryAlternative}
-                onGoToPlanner={() => setActiveTab('planner')}
+                onGoToPlanner={() => navigateToTab('planner')}
               />
             )}
 
@@ -402,13 +426,13 @@ export default function App() {
                 onRemove={handleRemoveScheduleItem}
                 onRefreshItem={handleRefreshScheduleItem}
                 refreshingId={refreshingScheduleId}
-                onAddNew={() => setActiveTab('planner')}
+                onAddNew={() => navigateToTab('planner')}
               />
             )}
           </main>
         </div>
 
-        <MobileNav activeTab={activeTab} onSelectTab={setActiveTab} />
+        <MobileNav activeTab={activeTab} onSelectTab={navigateToTab} />
 
         {/* Subtle toast */}
         {toast && (
