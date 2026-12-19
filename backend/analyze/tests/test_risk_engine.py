@@ -243,6 +243,43 @@ class TestWinterRiskCalculation(unittest.TestCase):
         self.assertEqual(result.profile_used, "default")
         self.assertTrue(any("default weight profile" in w for w in result.warnings))
 
+    def test_all_six_frontend_activities_have_dedicated_profiles(self) -> None:
+        expected_mappings = {
+            "walking": config.RISK_ACTIVITY_WEIGHTS["walking"],
+            "cycling": config.RISK_ACTIVITY_WEIGHTS["cycling"],
+            "travelling": config.RISK_ACTIVITY_WEIGHTS["commuting"],
+            "outdoor_sports": config.RISK_ACTIVITY_WEIGHTS["running"],
+            "college_commute": config.RISK_ACTIVITY_WEIGHTS["commuting"],
+            "outdoor_events": config.RISK_ACTIVITY_WEIGHTS["outdoor_work"],
+        }
+        reading = _make_reading(
+            aqi=140, temp_c=14, visibility_km=3.0, wind_speed_kmh=22, precipitation_mm=1.0
+        )
+        for activity_id, expected_weights in expected_mappings.items():
+            with self.subTest(activity_id=activity_id):
+                self.assertIn(activity_id, config.RISK_ACTIVITY_WEIGHTS)
+                actual_weights = config.RISK_ACTIVITY_WEIGHTS[activity_id]
+                self.assertEqual(actual_weights, expected_weights)
+                self.assertEqual(sum(actual_weights.values()), 100)
+
+                res = calculate_winter_risk(reading, f"  {activity_id.upper()}  ")
+                self.assertEqual(res.activity, activity_id)
+                self.assertEqual(res.profile_used, activity_id)
+                self.assertFalse(
+                    any("default weight profile" in w for w in res.warnings),
+                    f"Unexpected default-profile fallback warning for {activity_id}",
+                )
+                self.assertFalse(
+                    any("unrecognized_activity_default_profile" in w for w in res.warnings)
+                )
+                for comp_name, expected_w in expected_weights.items():
+                    self.assertEqual(res.components[comp_name].weight, expected_w)
+
+        # Confirm every profile in RISK_ACTIVITY_WEIGHTS sums to 100
+        for profile_name, weights in config.RISK_ACTIVITY_WEIGHTS.items():
+            with self.subTest(profile_name=profile_name):
+                self.assertEqual(sum(weights.values()), 100)
+
     def test_invalid_activity_raises_value_error(self) -> None:
         for bad_activity in ("", "   ", 123, None):
             with self.subTest(bad_activity=bad_activity):

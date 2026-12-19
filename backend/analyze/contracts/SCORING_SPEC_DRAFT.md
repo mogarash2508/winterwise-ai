@@ -134,10 +134,12 @@ Return `score = None` and `tier = "UNAVAILABLE"` (with explicit warnings) when *
 | Activity | AQI | Temp | Visibility/Fog | Wind | Precip |
 | --- | :---: | :---: | :---: | :---: | :---: |
 | `default` / `walking` | 35 | 20 | 20 | 15 | 10 |
-| `running` / `jogging` | 45 | 20 | 15 | 10 | 10 |
-| `cycling` / `commuting` | 30 | 10 | 30 | 20 | 10 |
+| `running` / `jogging` / `outdoor_sports` *(provisional)* | 45 | 20 | 15 | 10 | 10 |
+| `cycling` / `commuting` / `travelling` *(provisional)* / `college_commute` *(provisional)* | 30 | 10 | 30 | 20 | 10 |
 | `kids_play` / `elderly_walk` | 45 | 25 | 10 | 10 | 10 |
-| `outdoor_work` | 35 | 25 | 15 | 10 | 15 |
+| `outdoor_work` / `outdoor_events` *(provisional)* | 35 | 25 | 15 | 10 | 15 |
+
+> **Frontend Activity Note:** All six frontend activity IDs (`walking`, `cycling`, `travelling`, `outdoor_sports`, `college_commute`, `outdoor_events`) have dedicated keys in `RISK_ACTIVITY_WEIGHTS`. The mappings for **`travelling`**, **`outdoor_sports`**, **`college_commute`**, and **`outdoor_events`** are **provisional** activity profiles reusing existing `commuting`, `running`, `commuting`, and `outdoor_work` weights respectively.
 
 Unknown activities use `default` with an explicit warning.
 

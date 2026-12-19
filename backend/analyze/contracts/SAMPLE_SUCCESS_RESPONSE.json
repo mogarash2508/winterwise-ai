@@ -1,0 +1,202 @@
+{
+  "requestId": "f2471dff-c15c-4a22-b00d-c6e01643668f",
+  "analyzedAt": "2026-12-19T13:14:24Z",
+  "location": {
+    "groundId": "GROUND_EAST",
+    "groundName": "East Hostel Ground",
+    "isSimulatedGround": false,
+    "coordinates": {
+      "lat": 9.8821,
+      "lon": 78.0815
+    }
+  },
+  "activity": "walking",
+  "simulation": {
+    "simulateStale": false,
+    "simulatedAgeOffsetMinutes": null,
+    "agedDomains": [],
+    "note": null
+  },
+  "decision": {
+    "status": "GO",
+    "label": "Safe to Proceed",
+    "summary": "Conditions support GO: Winter Risk 15/100 (LOW), Confidence 100/100 (HIGH), complete data, no overrides.",
+    "determinedBy": "deterministic_engine",
+    "reasons": [
+      "low_risk_verified_complete"
+    ]
+  },
+  "scores": {
+    "winterRisk": {
+      "value": 15,
+      "scale": "0-100",
+      "level": "LOW",
+      "riskDecision": "GO",
+      "profileUsed": "walking",
+      "availableWeight": 100,
+      "completenessRatio": 1.0,
+      "isPartialData": false,
+      "components": {
+        "aqi": {
+          "score": 41.5,
+          "weight": 35,
+          "available": true,
+          "value": 93,
+          "unit": "us_aqi",
+          "note": "US AQI (not CPCB National AQI)"
+        },
+        "temp": {
+          "score": 2.33,
+          "weight": 20,
+          "available": true,
+          "value": 26.4,
+          "unit": "C",
+          "note": null
+        },
+        "visibility": {
+          "score": 0,
+          "weight": 20,
+          "available": true,
+          "value": 17.88,
+          "unit": "km",
+          "note": null
+        },
+        "wind": {
+          "score": 1.62,
+          "weight": 15,
+          "available": true,
+          "value": 12.7,
+          "unit": "km/h",
+          "note": null
+        },
+        "precipitation": {
+          "score": 0,
+          "weight": 10,
+          "available": true,
+          "value": 0,
+          "unit": "mm/h",
+          "note": "Converted from 0 mm over 900 s"
+        }
+      },
+      "overrideReasons": [],
+      "warnings": [],
+      "provisional": true
+    },
+    "confidence": {
+      "value": 100,
+      "scale": "0-100",
+      "tier": "HIGH",
+      "scope": "air_quality",
+      "dataSourceType": "model_based",
+      "components": {
+        "freshness": {
+          "score": 60,
+          "maximum": 60,
+          "age_minutes": 14.41
+        },
+        "completeness": {
+          "score": 30,
+          "maximum": 30,
+          "available_fields": [
+            "pm25",
+            "pm10",
+            "aqi"
+          ]
+        },
+        "provenance": {
+          "score": 10,
+          "maximum": 10,
+          "data_source_type": "model_based"
+        }
+      },
+      "warnings": [],
+      "provisional": true
+    }
+  },
+  "weather": {
+    "provenance": {
+      "source": "open-meteo-forecast",
+      "dataSourceType": "model_based",
+      "fetchedAt": "2026-12-19T13:09:08Z",
+      "validTime": "2026-12-19T13:00:00Z",
+      "sourceUpdatedAt": null
+    },
+    "timestamps": {
+      "original": {
+        "validTime": "2026-12-19T13:00:00Z",
+        "ageMinutes": 14.41
+      },
+      "effective": {
+        "validTime": "2026-12-19T13:00:00Z",
+        "ageMinutes": 14.41
+      }
+    },
+    "temperatureC": 26.4,
+    "humidityPct": 58,
+    "windSpeedKph": 12.7,
+    "weatherCode": 3,
+    "precipitationMm": 0,
+    "precipitationIntervalSeconds": 900,
+    "visibilityKm": 17.88
+  },
+  "airQuality": {
+    "provenance": {
+      "source": "open-meteo-air-quality",
+      "dataSourceType": "model_based",
+      "fetchedAt": "2026-12-19T13:09:08Z",
+      "validTime": "2026-12-19T13:00:00Z",
+      "sourceUpdatedAt": null
+    },
+    "timestamps": {
+      "original": {
+        "validTime": "2026-12-19T13:00:00Z",
+        "ageMinutes": 14.41
+      },
+      "effective": {
+        "validTime": "2026-12-19T13:00:00Z",
+        "ageMinutes": 14.41
+      }
+    },
+    "station": {
+      "available": false,
+      "id": null,
+      "name": null,
+      "distanceKm": null
+    },
+    "aqi": {
+      "value": 93,
+      "standard": "us_aqi",
+      "isCpcbNationalAqi": false,
+      "note": "Open-Meteo us_aqi is model-based US AQI and must never be labeled as CPCB National AQI."
+    },
+    "pollutants": {
+      "pm25UgM3": 34.7,
+      "pm10UgM3": 36.9,
+      "unit": "ug/m3"
+    }
+  },
+  "recommendations": [
+    "Current deterministic assessment supports proceeding with your planned activity.",
+    "Choose comfortable layered clothing and well-lit walking routes."
+  ],
+  "precautions": [
+    "Monitor weather and air-quality updates if staying outdoors longer."
+  ],
+  "ai": {
+    "status": "ok",
+    "provider": "google_gemini",
+    "model": "gemini-3.5-flash-lite",
+    "summary": "WinterWise analysis for walking at East Hostel Ground yields a GO decision with a low winter risk score of 15.",
+    "activityImpact": "Current weather conditions and US AQI of 93 (model-based, not CPCB National AQI) present low impact for walking.",
+    "precautions": [
+      "Monitor real-time updates as data is provisional.",
+      "Stay hydrated during your walk."
+    ],
+    "timingAdvice": "Conditions are currently favorable for walking.",
+    "explanation": "The deterministic engine computed a GO status based on low overall winter risk, with individual component scores reflecting safe temperatures, good visibility, manageable wind, and moderate US AQI levels.",
+    "answer": "",
+    "canOverrideDecision": false,
+    "fallbackUsed": false
+  },
+  "warnings": []
+}
