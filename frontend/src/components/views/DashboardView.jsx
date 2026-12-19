@@ -28,6 +28,7 @@ import {
 } from 'recharts';
 import { describeWeatherCode } from '../../constants/weatherCodes';
 import { getConfidenceMeta } from '../../utils/confidence';
+import { isModelBasedDataSource } from '../../services/responseAdapter';
 import {
   formatTemp,
   formatVisibilityKm,
@@ -125,6 +126,18 @@ export default function DashboardView({
     record.ingestConfidenceLabel === 'LOW' ||
     record.ingestConfidenceLabel === 'VERY_LOW' ||
     Boolean(conditions?.simulation?.simulateStale);
+  const isModelBased = isModelBasedDataSource(record.dataSourceType);
+  const hasPhysicalStationDistance =
+    !isModelBased &&
+    record.stationAvailable !== false &&
+    record.distanceKm !== null &&
+    record.distanceKm !== undefined &&
+    Number.isFinite(Number(record.distanceKm));
+  const dataSourceDisplay = isModelBased
+    ? 'Model-based'
+    : hasPhysicalStationDistance
+      ? `${Number(record.distanceKm)} km`
+      : 'No station';
   const latNum =
     record.latitude !== null && record.latitude !== undefined ? Number(record.latitude) : NaN;
   const lonNum =
@@ -248,11 +261,12 @@ export default function DashboardView({
                         is <span className="font-mono">{record.ageMinutes} min</span> old
                       </>
                     )}
-                    {record.distanceKm !== null && record.distanceKm !== undefined && (
+                    {hasPhysicalStationDistance && (
                       <>
                         {' '}and <span className="font-mono">{record.distanceKm} km</span> away
                       </>
                     )}
+                    {isModelBased && ' (model-based forecast data)'}
                     . Outdoor decisions based on stale data may be unreliable.
                   </>
                 )}
@@ -409,11 +423,9 @@ export default function DashboardView({
                   </p>
                 </div>
                 <div>
-                  <p className="text-slate-500">Station Dist.</p>
+                  <p className="text-slate-500">Data Source</p>
                   <p className="mt-0.5 font-mono font-semibold text-slate-100">
-                    {record.distanceKm !== null && record.distanceKm !== undefined
-                      ? `${record.distanceKm} km`
-                      : 'Model-based'}
+                    {dataSourceDisplay}
                   </p>
                 </div>
                 <div>
@@ -464,8 +476,13 @@ export default function DashboardView({
                 Air Quality Telemetry
               </h2>
               <p className="text-xs text-slate-400">
-                Source: <span className="font-mono text-slate-300">{record.airQualitySource}</span> ·
-                Scale: <span className="font-mono text-slate-300">{record.aqiScale}</span>
+                Source: <span className="font-mono text-slate-300">{record.airQualitySource}</span>
+                {isModelBased && (
+                  <>
+                    {' '}· <span className="text-sky-300">Model-based</span>
+                  </>
+                )}
+                {' '}· Scale: <span className="font-mono text-slate-300">{record.aqiScale}</span>
               </p>
             </div>
           </div>

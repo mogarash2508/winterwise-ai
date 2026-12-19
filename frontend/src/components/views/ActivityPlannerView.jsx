@@ -133,7 +133,7 @@ export default function ActivityPlannerView({
               >
                 {GROUNDS.map((g) => (
                   <option key={g.groundId} value={g.groundId} className="bg-navy-900">
-                    {g.groundName} ({g.distanceKm} km){g.isStaleDemo ? ' — Simulated Stale Demo' : ''}
+                    {g.groundName}{g.isStaleDemo ? ' — Simulated Stale Demo' : ''}
                   </option>
                 ))}
               </select>

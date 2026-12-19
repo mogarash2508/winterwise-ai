@@ -1,6 +1,10 @@
 /**
- * Ground locations directly mirroring backend/ingest/lambda_function.py.
- * Coordinates and distanceKm match the DynamoDB WinterWiseData ingest config.
+ * Ground locations mirroring backend/ingest/lambda_function.py.
+ * Coordinates match the DynamoDB WinterWiseData ingest configuration.
+ *
+ * NOTE: Configured `distanceKm` values are ingest/demo parameters only — they are
+ * NOT verified physical weather-station or air-quality station distances.
+ * Open-Meteo data is model-based ("gridded-model" in Lambda #1 / "model_based" in Lambda #2).
  */
 export const GROUNDS = [
   {

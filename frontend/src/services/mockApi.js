@@ -84,6 +84,9 @@ function buildRecord(groundId) {
   const p = presets[ground.groundId] || presets.GROUND_EAST;
   const fetchedAt = isoMinutesAgo(0);
   const sourceTimestamp = isoMinutesAgo(p.ageMinutes);
+  // Mock/demo confidence calculation mirrors Lambda #1's ingest heuristic (not live Lambda #2).
+  // Live Lambda #2 computes air-quality confidence from freshness, completeness, and provenance
+  // without using physical station distance for model-based Open-Meteo data.
   const { score, label } = computeConfidence(p.ageMinutes, ground.distanceKm);
 
   const record = {
@@ -99,6 +102,8 @@ function buildRecord(groundId) {
     airQualityValidTime: sourceTimestamp,
     weatherSource: 'open-meteo-forecast',
     airQualitySource: 'open-meteo-air-quality',
+    stationAvailable: false,
+    // Kept for DynamoDB WinterWiseData schema parity in mock mode only; NOT a physical station distance.
     distanceKm: ground.distanceKm,
     ageMinutes: p.ageMinutes,
     tempC: p.tempC,
@@ -375,7 +380,7 @@ export async function mockAnalyzeActivity(payload) {
     confidenceScore: record.ingestConfidenceScore,
     confidenceLabel: record.ingestConfidenceLabel,
     staleWarning: isLowConfidence
-      ? `Data for ${record.groundName} is ${record.ageMinutes} min old and ${record.distanceKm} km away (Confidence: ${record.ingestConfidenceScore}/100). Treat this analysis cautiously and switch to a closer, fresher ground.`
+      ? `Mock demo reading for ${record.groundName} is simulated as ${record.ageMinutes} min old (Confidence: ${record.ingestConfidenceScore}/100, model-based demo data). Treat this estimate cautiously and switch to a fresher ground.`
       : null,
     summary: isLowConfidence
       ? `Clear Air Confidence is LOW (${record.ingestConfidenceScore}/100). Preliminary estimate for ${act.label.toLowerCase()} suggests ${riskLevel.toLowerCase()} risk, but the source reading is stale.`
@@ -411,12 +416,12 @@ export async function mockAskWinterWise(payload) {
       `For cleaner air and fresher data, **${east.groundName}** is your strongest option.`;
   } else if (lower.includes('stale') || lower.includes('confidence') || lower.includes('trust') || lower.includes('fresh')) {
     reply =
-      `Clear Air Confidence scores data quality from reading age and station distance using:\n` +
-      `\`max(0, min(100, round(100 - 0.5 × ageMinutes - 5 × distanceKm)))\`\n\n` +
-      `Currently, **${record.groundName}** is **${record.ageMinutes} min old** and **${record.distanceKm} km away**, giving **${record.ingestConfidenceScore}/100 (${record.ingestConfidenceLabel})**.` +
+      `**Mock Mode Note:** This local preview uses a demo freshness heuristic (\`${record.ageMinutes} min\` simulated age) and configured ingest offsets — it does **not** represent a distance to a physical weather station.\n\n` +
+      `In **Live Mode**, AWS Lambda #2 scores Clear Air Confidence from air-quality **freshness, completeness, and provenance** only. Because Open-Meteo data is **model-based** (\`model_based\`), there is no physical monitoring station distance.\n\n` +
+      `Currently in mock preview, **${record.groundName}** is **${record.ageMinutes} min old** with confidence **${record.ingestConfidenceScore}/100 (${record.ingestConfidenceLabel})**.` +
       (record.ingestConfidenceLabel === 'LOW'
         ? ` Because this falls below 40, WinterWise flags it as stale and recommends avoiding confident outdoor decisions until a fresh reading arrives.`
-        : ` This meets our freshness standard for reliable activity planning.`);
+        : ` This meets our freshness standard for mock preview planning.`);
   } else if (lower.includes('best time') || lower.includes('when') || lower.includes('timing')) {
     reply =
       `At **${record.groundName}** (Confidence ${record.ingestConfidenceScore}/100 · ${record.ingestConfidenceLabel}), the cleanest window today is **09:30 – 11:00**. ` +

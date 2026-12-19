@@ -60,11 +60,41 @@ Translated to UI models by `src/services/responseAdapter.js` (never coerces `nul
 - `hourlyForecast[]` → shows clean empty state in live mode
 - `betterTimings[]` / `alternatives[]` → hidden in live mode (deterministic `recommendations[]` and `ai.timingAdvice` shown instead)
 - `followUpSuggestions[]` → omitted in live mode
-- Physical `station.distanceKm` → shown as `"Model-based"` when `station.available === false` / `distanceKm === null`
+- Physical `station.distanceKm` → `null` for model-based Open-Meteo data (never coerced to `0`)
 
 ---
 
-## 4. Error Response Format
+## 4. Data Source Types, Station Metadata & Display Rules
+
+### Meaning of `dataSourceType`
+`dataSourceType` identifies whether environmental readings come from a physical monitoring station or from a numerical/gridded weather and air-quality model (Open-Meteo).
+
+| Layer | `dataSourceType` Value | `distanceKm` Meaning |
+| --- | --- | --- |
+| **Lambda #1 (`IngestWinterData` → DynamoDB `WinterWiseData`)** | `"gridded-model"` | Configured ingest/demo parameter per ground (`0.6`, `1.8`, `3.2`, `6.2`). **Not** a verified physical weather-station or air-quality station distance. |
+| **Lambda #2 (`AnalyzeActivity` → HTTP response)** | `"model_based"` | Normalized from `"gridded-model"`. Returned under `weather.provenance.dataSourceType`, `airQuality.provenance.dataSourceType`, and `scores.confidence.dataSourceType`. |
+
+### Why Model-Based Open-Meteo Data Has No Physical Station Distance
+Open-Meteo weather and air-quality endpoints provide **gridded model output** interpolated for the ground's latitude/longitude — they do not report measurements from a nearby physical CPCB or meteorological station. Showing `distanceKm` as a physical station distance would misrepresent model output as a physical sensor reading.
+
+### `airQuality.station` Behavior (Lambda #2)
+- For Open-Meteo model-based records:
+  - `station.available` is `false`
+  - `station.id` is `null`
+  - `station.name` is `null`
+  - `station.distanceKm` is `null`
+- `src/services/responseAdapter.js` strictly preserves `null` (never converts `null` to `0`) and forces `record.distanceKm = null` whenever `dataSourceType` is `"gridded-model"` or `"model_based"`, or whenever `station.available === false`. The original `dataSourceType` string from the backend is preserved verbatim.
+
+### Frontend Display Rules for Model-Based Data
+- **Dashboard (`Data Source` field):** Displays `"Model-based"` when `dataSourceType` is `"gridded-model"` or `"model_based"`. Only displays a `km` value when data is **not** model-based, `stationAvailable === true`, and `distanceKm` is a finite number. Otherwise displays `"No station"`. Never uses the misleading `"Station Dist."` label or `"0 km"` fallback.
+- **Stale / Low-Confidence Banners:** Never displays `"km away"` for model-based data or when `stationAvailable === false`.
+- **Air Quality Telemetry Subtitle:** Labels Open-Meteo sources with `Model-based`.
+- **Activity Planner Dropdown:** Displays ground names (and the `Simulated Stale Demo` marker on `GROUND_STALE`) with no hardcoded `distanceKm` values.
+- **Mock vs. Live Confidence:** Mock mode (`src/services/mockApi.js` + `src/utils/confidence.js`) uses a demo ingest heuristic solely for local preview and does not apply any distance penalty when `distanceKm` is `null`/unavailable. Live Lambda #2 computes Clear Air Confidence from air-quality freshness, completeness, and provenance only.
+
+---
+
+## 5. Error Response Format
 
 ```json
 {
@@ -81,7 +111,7 @@ Frontend `src/services/api.js` extracts `error.code`, `error.message`, `error.de
 
 ---
 
-## 5. Mock Mode
+## 6. Mock Mode
 
 Set `VITE_USE_MOCK_API=true` (default in `.env.example`) to run all views locally using `src/services/mockApi.js`. Mock and live `My Schedule` entries use separate `localStorage` keys:
 - Mock: `winterwise_schedule_mock_v1`
@@ -89,8 +119,7 @@ Set `VITE_USE_MOCK_API=true` (default in `.env.example`) to run all views locall
 
 ---
 
-## 6. Remaining Backend Items to Confirm During Live Testing
+## 7. Remaining Backend Items to Confirm During Live Testing
 
 1. Confirm AWS Lambda Function URL CORS allows `http://localhost:5173` (and future Amplify origin), method `POST`, and header `content-type`.
-2. Confirm risk weight profile mapping for `travelling`, `outdoor_sports`, `college_commute`, and `outdoor_events` (on `origin/feature/module-1-context`, those 4 currently fall back to `default` weights in `RISK_ACTIVITY_WEIGHTS`).
-3. Confirm whether `GROUND_STALE` is seeded in the live DynamoDB table (otherwise `POST` with `GROUND_STALE` returns `404 LOCATION_DATA_NOT_FOUND`; `simulateStale: true` works on live grounds without modifying DynamoDB).
+2. Confirm whether `GROUND_STALE` is seeded in the live DynamoDB table (otherwise `POST` with `GROUND_STALE` returns `404 LOCATION_DATA_NOT_FOUND`; `simulateStale: true` works on live grounds without modifying DynamoDB).

@@ -1,11 +1,28 @@
+function toOptionalFiniteNumber(value) {
+  if (value === null || value === undefined || typeof value === 'boolean') {
+    return null;
+  }
+  if (typeof value === 'string' && value.trim() === '') {
+    return null;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 /**
- * Mirrors backend/ingest/lambda_function.py -> _compute_confidence()
+ * Demo/mock-only helper mirroring Lambda #1's ingest heuristic:
  * score = max(0, min(100, round(100 - (0.5 * age_minutes) - (5 * distance_km))))
+ *
+ * Note: Live Lambda #2 does NOT use this formula or any physical station distance;
+ * it calculates Clear Air Confidence from air-quality freshness, completeness, and provenance.
+ * When `distanceKm` is unavailable (`null`/`undefined`), no distance penalty is applied.
  */
 export function computeConfidence(ageMinutes, distanceKm) {
-  const age = Number.isFinite(Number(ageMinutes)) ? Number(ageMinutes) : 0;
-  const dist = Number.isFinite(Number(distanceKm)) ? Number(distanceKm) : 0;
-  const score = Math.max(0, Math.min(100, Math.round(100 - 0.5 * age - 5 * dist)));
+  const age = toOptionalFiniteNumber(ageMinutes);
+  const dist = toOptionalFiniteNumber(distanceKm);
+  const agePenalty = age !== null ? 0.5 * age : 0;
+  const distancePenalty = dist !== null ? 5 * dist : 0;
+  const score = Math.max(0, Math.min(100, Math.round(100 - agePenalty - distancePenalty)));
 
   let label = 'LOW';
   if (score >= 75) {

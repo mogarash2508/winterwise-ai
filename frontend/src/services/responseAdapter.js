@@ -11,6 +11,12 @@ import { getActivityById } from '../constants/activities';
  * - altering backend decision statuses
  */
 
+export function isModelBasedDataSource(dataSourceType) {
+  if (typeof dataSourceType !== 'string') return false;
+  const normalized = dataSourceType.trim().toLowerCase();
+  return normalized === 'gridded-model' || normalized === 'model_based';
+}
+
 export function toFiniteNumberOrNull(value) {
   if (value === null || value === undefined || typeof value === 'boolean') {
     return null;
@@ -83,6 +89,13 @@ export function adaptLambdaToConditions(data) {
   const aqOriginalAgeMinutes = toFiniteNumberOrNull(aqOrigTs.ageMinutes);
   const aqEffectiveAgeMinutes = toFiniteNumberOrNull(aqEffTs.ageMinutes);
 
+  const dataSourceType = aqProv.dataSourceType ?? weatherProv.dataSourceType ?? null;
+  const stationAvailable = Boolean(station.available);
+  const isModelBased =
+    isModelBasedDataSource(dataSourceType) ||
+    isModelBasedDataSource(aqProv.dataSourceType) ||
+    isModelBasedDataSource(weatherProv.dataSourceType);
+
   const record = {
     groundId: typeof location.groundId === 'string' ? location.groundId : null,
     groundName: typeof location.groundName === 'string' ? location.groundName : null,
@@ -90,17 +103,18 @@ export function adaptLambdaToConditions(data) {
     latitude: toFiniteNumberOrNull(coords.lat),
     longitude: toFiniteNumberOrNull(coords.lon),
     timestamp: data?.analyzedAt ?? null,
-    dataSourceType: aqProv.dataSourceType ?? weatherProv.dataSourceType ?? null,
+    dataSourceType,
     fetchedAt: weatherProv.fetchedAt ?? aqProv.fetchedAt ?? data?.analyzedAt ?? null,
     sourceTimestamp: weatherProv.validTime ?? aqProv.validTime ?? null,
     weatherValidTime: weatherProv.validTime ?? null,
     airQualityValidTime: aqProv.validTime ?? null,
     weatherSource: weatherProv.source ?? null,
     airQualitySource: aqProv.source ?? null,
-    // Station distance is null for model-based Open-Meteo data when station.available is false
-    stationAvailable: Boolean(station.available),
+    // Do not expose a physical station distance for model-based data or when no physical station is available.
+    stationAvailable,
     stationName: typeof station.name === 'string' ? station.name : null,
-    distanceKm: toFiniteNumberOrNull(station.distanceKm),
+    distanceKm:
+      isModelBased || !stationAvailable ? null : toFiniteNumberOrNull(station.distanceKm),
     ageMinutes: aqEffectiveAgeMinutes ?? aqOriginalAgeMinutes ?? weatherAgeMinutes,
     weatherAgeMinutes,
     airQualityOriginalAgeMinutes: aqOriginalAgeMinutes,
