@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 import os
@@ -291,11 +291,40 @@ class TestIntegrationHandler(unittest.TestCase):
             body["weather"]["timestamps"]["effective"],
         )
 
-        # Confidence dropped (freshness=0 + completeness=30 + provenance=10 = 40)
+        # Confidence dropped (freshness=0 + completeness=30 + provenance=10 = 40 -> MODERATE)
         self.assertEqual(body["scores"]["confidence"]["value"], 40)
+        self.assertEqual(body["scores"]["confidence"]["tier"], "MODERATE")
+        self.assertEqual(body["decision"]["status"], "GO")
         # Raw fixture & repo untouched
         self.assertEqual(raw_east, raw_snapshot)
         self.assertEqual(repo.writes, 0)
+
+    def test_end_to_end_confidence_boundaries_39_40_41(self) -> None:
+        # 39: age=306 min -> freshness=9 + completeness=20 (pm10=None) + provenance=10 = 39 (LOW) -> CAUTION
+        ts_39 = (FIXED_NOW - timedelta(minutes=306)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # 40: age=360 min -> freshness=0 + completeness=30 + provenance=10 = 40 (MODERATE) -> GO
+        ts_40 = (FIXED_NOW - timedelta(minutes=360)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # 41: age=354 min -> freshness=1 + completeness=30 + provenance=10 = 41 (MODERATE) -> GO
+        ts_41 = (FIXED_NOW - timedelta(minutes=354)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        cases = [
+            ("score_39", {"airQualityValidTime": ts_39, "pm10": None}, 39, "LOW", "CAUTION"),
+            ("score_40", {"airQualityValidTime": ts_40}, 40, "MODERATE", "GO"),
+            ("score_41", {"airQualityValidTime": ts_41}, 41, "MODERATE", "GO"),
+        ]
+        for label, overrides, expected_score, expected_tier, expected_decision in cases:
+            with self.subTest(case=label):
+                repo = _FakeRepo({"GROUND_EAST": _make_raw_item("GROUND_EAST", **overrides)})
+                event = _make_event({"groundId": "GROUND_EAST", "activity": "walking"})
+                with patch.dict(os.environ, {}, clear=True):
+                    resp = handle_analyze_request(event, repository=repo, clock=lambda: FIXED_NOW)
+                self.assertEqual(resp["statusCode"], 200)
+                body = json.loads(resp["body"])
+                self.assertEqual(body["scores"]["confidence"]["value"], expected_score)
+                self.assertEqual(body["scores"]["confidence"]["tier"], expected_tier)
+                self.assertEqual(body["decision"]["status"], expected_decision)
+                if expected_score < 40:
+                    self.assertIn("confidence_below_go_threshold", body["decision"]["reasons"])
 
     def test_ground_stale_gets_caution_distinct_from_simulate_stale(self) -> None:
         repo = _FakeRepo({"GROUND_STALE": _make_raw_item("GROUND_STALE")})

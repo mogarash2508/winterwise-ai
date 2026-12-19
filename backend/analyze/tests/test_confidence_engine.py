@@ -422,7 +422,7 @@ class TestTimestampsSnapshotsAndResults(unittest.TestCase):
             (0, 60, 100, "HIGH"),
             (60, 60, 100, "HIGH"),
             (180, 30, 70, "MODERATE"),
-            (360, 0, 40, "LOW"),
+            (360, 0, 40, "MODERATE"),
         ]
         for age_min, expected_freshness, expected_total, expected_tier in cases:
             with self.subTest(age_min=age_min):
@@ -516,18 +516,17 @@ class TestTimestampsSnapshotsAndResults(unittest.TestCase):
 
     def test_every_tier_boundary(self) -> None:
         self.assertEqual(classify_confidence_tier(100), "HIGH")
-        self.assertEqual(classify_confidence_tier(80), "HIGH")
-        self.assertEqual(classify_confidence_tier(79), "MODERATE")
-        self.assertEqual(classify_confidence_tier(55), "MODERATE")
-        self.assertEqual(classify_confidence_tier(54), "LOW")
-        self.assertEqual(classify_confidence_tier(30), "LOW")
-        self.assertEqual(classify_confidence_tier(29), "VERY_LOW")
-        self.assertEqual(classify_confidence_tier(0), "VERY_LOW")
+        self.assertEqual(classify_confidence_tier(75), "HIGH")
+        self.assertEqual(classify_confidence_tier(74), "MODERATE")
+        self.assertEqual(classify_confidence_tier(41), "MODERATE")
+        self.assertEqual(classify_confidence_tier(40), "MODERATE")
+        self.assertEqual(classify_confidence_tier(39), "LOW")
+        self.assertEqual(classify_confidence_tier(0), "LOW")
         self.assertEqual(classify_confidence_tier(None), "UNAVAILABLE")
 
     def test_calculated_zero_distinct_from_unavailable(self) -> None:
         # Custom config with 0 provenance and 0 completeness for a single valid metric
-        # proves a genuine calculated score of 0 is VERY_LOW, not UNAVAILABLE.
+        # proves a genuine calculated score of 0 is LOW, not UNAVAILABLE.
         zero_cfg = ConfidenceConfig(
             freshness_max_points=100,
             freshness_moderate_end_points=50,
@@ -545,7 +544,7 @@ class TestTimestampsSnapshotsAndResults(unittest.TestCase):
         )
 
         self.assertEqual(zero_result.score, 0)
-        self.assertEqual(zero_result.tier, "VERY_LOW")
+        self.assertEqual(zero_result.tier, "LOW")
         self.assertIsNone(unavailable_result.score)
         self.assertEqual(unavailable_result.tier, "UNAVAILABLE")
 
@@ -571,14 +570,14 @@ class TestTimestampsSnapshotsAndResults(unittest.TestCase):
         result = calculate_confidence(reading, FIXED_ANALYZED_AT)
         self.assertEqual(result.scope, CONFIDENCE_SCOPE)
         self.assertEqual(result.score, 10)
-        self.assertEqual(result.tier, "VERY_LOW")
+        self.assertEqual(result.tier, "LOW")
         self.assertTrue(result.provisional)
 
         payload = result.to_dict()
         encoded = json.dumps(payload)
         decoded = json.loads(encoded)
         self.assertEqual(decoded["score"], 10)
-        self.assertEqual(decoded["tier"], "VERY_LOW")
+        self.assertEqual(decoded["tier"], "LOW")
         self.assertEqual(decoded["components"]["freshness"]["score"], 0)
         self.assertEqual(decoded["components"]["completeness"]["score"], 10)
         self.assertEqual(decoded["components"]["provenance"]["score"], 0)
@@ -592,7 +591,7 @@ class TestTimestampsSnapshotsAndResults(unittest.TestCase):
             {"moderate_age_max_minutes": 360, "stale_age_max_minutes": 360},
             {"points_per_field": 5, "completeness_max": 30},
             {"low_min": 60, "moderate_min": 55, "high_min": 80},
-            {"low_min": 0},
+            {"low_min": -1},
             {"low_min": 55, "moderate_min": 55},
             {"moderate_min": 80, "high_min": 80},
             {"high_min": 101},

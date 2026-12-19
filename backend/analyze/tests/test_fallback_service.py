@@ -297,7 +297,7 @@ class TestFallbackService(unittest.TestCase):
             activity="walking",
             deterministic_decision="CAUTION",
         )
-        self.assertIn("0/100 (VERY_LOW)", zero_fb.summary)
+        self.assertIn("0/100 (LOW)", zero_fb.summary)
         self.assertNotIn("UNAVAILABLE", zero_fb.summary)
 
     def test_ground_stale_and_honest_station_wording(self) -> None:

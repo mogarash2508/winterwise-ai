@@ -16,6 +16,7 @@ if str(ANALYZE_DIR) not in sys.path:
 from engine import (  # noqa: E402
     calculate_confidence,
     calculate_winter_risk,
+    classify_confidence_tier,
     orchestrate_decision,
 )
 from normalizers import normalize_dynamodb_item  # noqa: E402
@@ -73,23 +74,36 @@ class TestDecisionOrchestrator(unittest.TestCase):
         self.assertTrue(res.recommendations)
         self.assertTrue(res.precautions)
 
-    def test_confidence_thresholds_39_40_and_none(self) -> None:
+    def test_confidence_thresholds_39_40_41_and_none(self) -> None:
         reading, conf, risk = _bundle()
 
-        # Exactly 39 -> CAUTION
-        conf_39 = replace(conf, score=39, tier="LOW")
+        # Exactly 39 -> LOW tier, CAUTION (cannot be unqualified GO)
+        tier_39 = classify_confidence_tier(39)
+        self.assertEqual(tier_39, "LOW")
+        conf_39 = replace(conf, score=39, tier=tier_39)
         res_39 = orchestrate_decision(
             risk_result=risk, confidence_result=conf_39, reading=reading
         )
         self.assertEqual(res_39.status, "CAUTION")
         self.assertIn("confidence_below_go_threshold", res_39.reasons)
 
-        # Exactly 40 -> GO (when all other requirements satisfied)
-        conf_40 = replace(conf, score=40, tier="LOW")
+        # Exactly 40 -> MODERATE tier, GO permitted when Winter Risk is LOW and checks pass
+        tier_40 = classify_confidence_tier(40)
+        self.assertEqual(tier_40, "MODERATE")
+        conf_40 = replace(conf, score=40, tier=tier_40)
         res_40 = orchestrate_decision(
             risk_result=risk, confidence_result=conf_40, reading=reading
         )
         self.assertEqual(res_40.status, "GO")
+
+        # Exactly 41 -> MODERATE tier, normal decision evaluation applies
+        tier_41 = classify_confidence_tier(41)
+        self.assertEqual(tier_41, "MODERATE")
+        conf_41 = replace(conf, score=41, tier=tier_41)
+        res_41 = orchestrate_decision(
+            risk_result=risk, confidence_result=conf_41, reading=reading
+        )
+        self.assertEqual(res_41.status, "GO")
 
         # None (UNAVAILABLE) -> CAUTION
         conf_none = replace(conf, score=None, tier="UNAVAILABLE")

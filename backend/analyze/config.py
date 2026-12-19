@@ -75,9 +75,9 @@ CONFIDENCE_STALE_AGE_MAX_MINUTES: int = 360
 
 CONFIDENCE_POINTS_PER_AIR_QUALITY_FIELD: int = 10
 
-CONFIDENCE_HIGH_MIN: int = 80
-CONFIDENCE_MODERATE_MIN: int = 55
-CONFIDENCE_LOW_MIN: int = 30
+CONFIDENCE_HIGH_MIN: int = 75
+CONFIDENCE_MODERATE_MIN: int = 40
+CONFIDENCE_LOW_MIN: int = 0
 
 RECOGNIZED_AIR_QUALITY_SOURCES: frozenset[str] = frozenset(
     {"open-meteo-air-quality"}
@@ -150,9 +150,9 @@ def validate_confidence_config(
         raise ValueError(
             "CONFIDENCE_POINTS_PER_AIR_QUALITY_FIELD * 3 must equal completeness max."
         )
-    if not (0 < low_min < moderate_min < high_min <= 100):
+    if not (0 <= low_min < moderate_min < high_min <= 100):
         raise ValueError(
-            "Confidence tier thresholds must satisfy 0 < LOW < MOD < HIGH <= 100."
+            "Confidence tier thresholds must satisfy 0 <= LOW < MOD < HIGH <= 100."
         )
 
     _validate_recognized_string_set(
@@ -190,11 +190,6 @@ RISK_ACTIVITY_WEIGHTS: dict[str, dict[str, int]] = {
     "kids_play": {"aqi": 45, "temp": 25, "visibility": 10, "wind": 10, "precipitation": 10},
     "elderly_walk": {"aqi": 45, "temp": 25, "visibility": 10, "wind": 10, "precipitation": 10},
     "outdoor_work": {"aqi": 35, "temp": 25, "visibility": 15, "wind": 10, "precipitation": 15},
-    # Provisional frontend activity profiles (reusing existing baseline profiles):
-    "travelling": {"aqi": 30, "temp": 10, "visibility": 30, "wind": 20, "precipitation": 10},
-    "outdoor_sports": {"aqi": 45, "temp": 20, "visibility": 15, "wind": 10, "precipitation": 10},
-    "college_commute": {"aqi": 30, "temp": 10, "visibility": 30, "wind": 20, "precipitation": 10},
-    "outdoor_events": {"aqi": 35, "temp": 25, "visibility": 15, "wind": 10, "precipitation": 15},
 }
 
 # Piecewise linear risk breakpoints: tuple of (input_value, risk_score 0-100)
