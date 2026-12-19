@@ -8,7 +8,9 @@ import {
   MapPin,
 } from 'lucide-react';
 import ConfidenceBadge from '../common/ConfidenceBadge';
+import AiProvenanceBadge from '../common/AiProvenanceBadge';
 import ErrorBanner from '../common/ErrorBanner';
+import { MAX_USER_QUESTION_LENGTH, getApiMode } from '../../services/api';
 import { formatTemp, formatUtcToLocalTime, formatVisibilityKm } from '../../utils/formatters';
 
 const SUGGESTED_QUESTIONS = [
@@ -80,6 +82,10 @@ export default function AskWinterWiseView({
   const [input, setInput] = useState('');
   const endRef = useRef(null);
   const record = conditions?.record;
+  const apiMode = getApiMode();
+  const isLiveMode = apiMode.mode === 'LIVE';
+  const charCount = input.trim().length;
+  const overLimit = isLiveMode && charCount > MAX_USER_QUESTION_LENGTH;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -88,7 +94,7 @@ export default function AskWinterWiseView({
   const handleSubmit = (e) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || (isLiveMode && trimmed.length > MAX_USER_QUESTION_LENGTH)) return;
     onSendMessage(trimmed);
     setInput('');
   };
@@ -191,21 +197,31 @@ export default function AskWinterWiseView({
                       <FormattedMessage text={msg.content} />
                     </div>
 
-                    {/* Referenced metrics chips */}
-                    {!isUser && msg.referencedMetrics && (
+                    {/* Referenced metrics & AI provenance chips */}
+                    {!isUser && (msg.referencedMetrics || msg.ai) && (
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-slate-400">
-                        <span className="rounded-md bg-white/[0.05] px-2 py-0.5">
-                          {formatTemp(msg.referencedMetrics.tempC)}
-                        </span>
-                        <span className="rounded-md bg-white/[0.05] px-2 py-0.5">
-                          AQI {msg.referencedMetrics.aqi}
-                        </span>
-                        <span className="rounded-md bg-white/[0.05] px-2 py-0.5">
-                          Vis {formatVisibilityKm(msg.referencedMetrics.visibilityM)}
-                        </span>
+                        {msg.ai && <AiProvenanceBadge ai={msg.ai} compact />}
+                        {msg.referencedMetrics?.tempC !== null &&
+                          msg.referencedMetrics?.tempC !== undefined && (
+                            <span className="rounded-md bg-white/[0.05] px-2 py-0.5">
+                              {formatTemp(msg.referencedMetrics.tempC)}
+                            </span>
+                          )}
+                        {msg.referencedMetrics?.aqi !== null &&
+                          msg.referencedMetrics?.aqi !== undefined && (
+                            <span className="rounded-md bg-white/[0.05] px-2 py-0.5">
+                              AQI {msg.referencedMetrics.aqi}
+                            </span>
+                          )}
+                        {msg.referencedMetrics?.visibilityM !== null &&
+                          msg.referencedMetrics?.visibilityM !== undefined && (
+                            <span className="rounded-md bg-white/[0.05] px-2 py-0.5">
+                              Vis {formatVisibilityKm(msg.referencedMetrics.visibilityM)}
+                            </span>
+                          )}
                         {msg.confidenceLabel && (
                           <span className="rounded-md bg-aurora-cyan/10 px-2 py-0.5 text-aurora-cyan">
-                            Conf {msg.confidenceScore} · {msg.confidenceLabel}
+                            Conf {msg.confidenceScore ?? '—'} · {msg.confidenceLabel}
                           </span>
                         )}
                       </div>
@@ -291,16 +307,25 @@ export default function AskWinterWiseView({
           />
           <button
             type="submit"
-            disabled={!input.trim() || sending}
+            disabled={!input.trim() || sending || overLimit}
             aria-label="Send message"
             className="btn-primary h-11 w-11 shrink-0 rounded-xl p-0"
           >
             {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </button>
         </div>
-        <p className="mx-auto mt-2 max-w-3xl text-[10px] text-slate-500">
-          Chat endpoint is marked <span className="font-mono">pending confirmation</span> in API_CONTRACT.md. No Gemini API keys are exposed in the browser.
-        </p>
+        <div className="mx-auto mt-2 flex max-w-3xl items-center justify-between gap-2 text-[10px] text-slate-500">
+          <p>
+            {isLiveMode
+              ? 'Connected to Lambda #2 POST endpoint via userQuestion (single-turn grounded response). No Gemini API keys in browser.'
+              : 'Mock mode active. Switch VITE_USE_MOCK_API=false to call AWS Lambda #2 via userQuestion.'}
+          </p>
+          {isLiveMode && (
+            <span className={`font-mono ${overLimit ? 'text-rose-400' : 'text-slate-500'}`}>
+              {charCount}/{MAX_USER_QUESTION_LENGTH}
+            </span>
+          )}
+        </div>
       </form>
     </div>
   );

@@ -121,13 +121,20 @@ export default function DashboardView({
     ...slot,
     hourLabel: slot.hourLabel || formatUtcToLocalTime(slot.time),
   }));
-  const isStale = record.ingestConfidenceLabel === 'LOW';
+  const isStale =
+    record.ingestConfidenceLabel === 'LOW' ||
+    record.ingestConfidenceLabel === 'VERY_LOW' ||
+    Boolean(conditions?.simulation?.simulateStale);
   const latNum =
     record.latitude !== null && record.latitude !== undefined ? Number(record.latitude) : NaN;
   const lonNum =
     record.longitude !== null && record.longitude !== undefined ? Number(record.longitude) : NaN;
   const tempNum =
     record.tempC !== null && record.tempC !== undefined ? Number(record.tempC) : NaN;
+  const hasConfidenceScore =
+    record.ingestConfidenceScore !== null &&
+    record.ingestConfidenceScore !== undefined &&
+    Number.isFinite(Number(record.ingestConfidenceScore));
   const formattedCoords =
     Number.isFinite(latNum) && Number.isFinite(lonNum)
       ? `${latNum.toFixed(4)}°N, ${lonNum.toFixed(4)}°E`
@@ -136,29 +143,55 @@ export default function DashboardView({
   const metrics = [
     {
       label: 'Humidity',
-      value: `${record.humidity}%`,
-      note: record.humidity >= 75 ? 'Damp winter air' : 'Comfortable moisture',
+      value: record.humidity !== null && record.humidity !== undefined ? `${record.humidity}%` : '—',
+      note:
+        record.humidity === null || record.humidity === undefined
+          ? 'Not reported'
+          : record.humidity >= 75
+            ? 'Damp winter air'
+            : 'Comfortable moisture',
       icon: Droplets,
       accent: 'text-sky-300',
     },
     {
       label: 'Wind Speed',
-      value: `${record.windSpeedKmh} km/h`,
-      note: record.windSpeedKmh >= 15 ? 'Noticeable chill breeze' : 'Light ambient flow',
+      value:
+        record.windSpeedKmh !== null && record.windSpeedKmh !== undefined
+          ? `${record.windSpeedKmh} km/h`
+          : '—',
+      note:
+        record.windSpeedKmh === null || record.windSpeedKmh === undefined
+          ? 'Not reported'
+          : record.windSpeedKmh >= 15
+            ? 'Noticeable chill breeze'
+            : 'Light ambient flow',
       icon: Wind,
       accent: 'text-cyan-300',
     },
     {
       label: 'Visibility',
       value: formatVisibilityKm(record.visibilityM),
-      note: record.visibilityM < 4000 ? 'Mist reducing range' : 'Clear horizon',
+      note:
+        record.visibilityM === null || record.visibilityM === undefined
+          ? 'Not reported'
+          : record.visibilityM < 4000
+            ? 'Mist reducing range'
+            : 'Clear horizon',
       icon: Eye,
       accent: 'text-indigo-300',
     },
     {
       label: 'Precipitation',
-      value: `${Number(record.precipitationMm ?? 0).toFixed(1)} mm`,
-      note: Number(record.precipitationMm) > 0 ? 'Active surface moisture' : 'Dry ground reading',
+      value:
+        record.precipitationMm !== null && record.precipitationMm !== undefined
+          ? `${Number(record.precipitationMm).toFixed(1)} mm`
+          : '—',
+      note:
+        record.precipitationMm === null || record.precipitationMm === undefined
+          ? 'Not reported'
+          : Number(record.precipitationMm) > 0
+            ? 'Active surface moisture'
+            : 'Dry ground reading',
       icon: CloudRain,
       accent: 'text-teal-300',
     },
@@ -200,13 +233,29 @@ export default function DashboardView({
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-300" />
             <div>
               <p className="text-sm font-semibold text-white">
-                Low Clear Air Confidence Detected ({record.ingestConfidenceScore}/100)
+                {conditions?.simulation?.simulateStale
+                  ? `Stale Simulation Active (Confidence ${hasConfidenceScore ? `${record.ingestConfidenceScore}/100` : 'Unavailable'})`
+                  : `Low Clear Air Confidence Detected (${hasConfidenceScore ? `${record.ingestConfidenceScore}/100` : 'Unavailable'})`}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-rose-100/90">
-                This reading for <span className="font-semibold">{record.groundName}</span> is{' '}
-                <span className="font-mono">{record.ageMinutes} min</span> old and{' '}
-                <span className="font-mono">{record.distanceKm} km</span> away. Outdoor decisions
-                based on stale data may be unreliable.
+                {conditions?.simulation?.note ? (
+                  conditions.simulation.note
+                ) : (
+                  <>
+                    This reading for <span className="font-semibold">{record.groundName || record.groundId}</span>{' '}
+                    {record.ageMinutes !== null && record.ageMinutes !== undefined && (
+                      <>
+                        is <span className="font-mono">{record.ageMinutes} min</span> old
+                      </>
+                    )}
+                    {record.distanceKm !== null && record.distanceKm !== undefined && (
+                      <>
+                        {' '}and <span className="font-mono">{record.distanceKm} km</span> away
+                      </>
+                    )}
+                    . Outdoor decisions based on stale data may be unreliable.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -278,9 +327,19 @@ export default function DashboardView({
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300/90">
               {weather.detail} Air quality is currently{' '}
               <span className={`font-semibold ${aqiMeta.color}`}>
-                {aqiMeta.label} (US AQI {record.aqi})
-              </span>{' '}
-              with PM2.5 at <span className="font-mono text-slate-100">{record.pm25} µg/m³</span>.
+                {record.aqi !== null && record.aqi !== undefined
+                  ? `${aqiMeta.label} (${record.aqiScale === 'us_aqi' ? 'US AQI' : record.aqiScale || 'AQI'} ${record.aqi})`
+                  : 'unavailable'}
+              </span>
+              {record.pm25 !== null && record.pm25 !== undefined && (
+                <>
+                  {' '}with PM2.5 at{' '}
+                  <span className="font-mono text-slate-100">
+                    {record.pm25} {record.pmUnit || 'ug/m3'}
+                  </span>
+                </>
+              )}
+              .
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -323,32 +382,38 @@ export default function DashboardView({
 
               <div className="mt-4 flex items-baseline gap-2">
                 <span className="font-mono text-4xl font-bold text-white tabular-nums">
-                  {record.ingestConfidenceScore}
+                  {hasConfidenceScore ? record.ingestConfidenceScore : '—'}
                 </span>
                 <span className="font-mono text-sm text-slate-500">/ 100</span>
                 <span className="ml-auto font-mono text-xs font-semibold tracking-wider text-slate-300">
-                  {record.ingestConfidenceLabel}
+                  {confidenceMeta.label}
                 </span>
               </div>
 
               <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className={`h-full rounded-full transition-all duration-700 ${confidenceMeta.barClass}`}
-                  style={{ width: `${Math.max(4, record.ingestConfidenceScore)}%` }}
-                />
+                {hasConfidenceScore && (
+                  <div
+                    className={`h-full rounded-full transition-all duration-700 ${confidenceMeta.barClass}`}
+                    style={{ width: `${Math.max(4, Math.min(100, Number(record.ingestConfidenceScore)))}%` }}
+                  />
+                )}
               </div>
 
               <div className="mt-5 grid grid-cols-3 gap-3 border-t border-white/[0.08] pt-4 text-xs">
                 <div>
                   <p className="text-slate-500">Reading Age</p>
                   <p className="mt-0.5 font-mono font-semibold text-slate-100">
-                    {record.ageMinutes} min
+                    {record.ageMinutes !== null && record.ageMinutes !== undefined
+                      ? `${record.ageMinutes} min`
+                      : '—'}
                   </p>
                 </div>
                 <div>
-                  <p className="text-slate-500">Distance</p>
+                  <p className="text-slate-500">Station Dist.</p>
                   <p className="mt-0.5 font-mono font-semibold text-slate-100">
-                    {record.distanceKm} km
+                    {record.distanceKm !== null && record.distanceKm !== undefined
+                      ? `${record.distanceKm} km`
+                      : 'Model-based'}
                   </p>
                 </div>
                 <div>
@@ -407,26 +472,34 @@ export default function DashboardView({
 
           <div className="grid grid-cols-3 gap-6 sm:gap-10">
             <div>
-              <p className="text-[11px] uppercase tracking-wider text-slate-500">US AQI</p>
+              <p className="text-[11px] uppercase tracking-wider text-slate-500">
+                {record.aqiScale === 'us_aqi' ? 'US AQI' : record.aqiScale || 'AQI'}
+              </p>
               <div className="mt-0.5 flex items-baseline gap-2">
                 <span className="font-mono text-2xl font-bold text-white tabular-nums">
-                  {record.aqi}
+                  {record.aqi !== null && record.aqi !== undefined ? record.aqi : '—'}
                 </span>
-                <span className={`text-xs font-semibold ${aqiMeta.color}`}>{aqiMeta.label}</span>
+                {record.aqi !== null && record.aqi !== undefined && (
+                  <span className={`text-xs font-semibold ${aqiMeta.color}`}>{aqiMeta.label}</span>
+                )}
               </div>
             </div>
             <div>
               <p className="text-[11px] uppercase tracking-wider text-slate-500">PM2.5</p>
               <p className="mt-0.5 font-mono text-2xl font-bold text-white tabular-nums">
-                {record.pm25}{' '}
-                <span className="text-xs font-normal text-slate-400">{record.pmUnit}</span>
+                {record.pm25 !== null && record.pm25 !== undefined ? record.pm25 : '—'}{' '}
+                <span className="text-xs font-normal text-slate-400">
+                  {record.pmUnit || 'ug/m3'}
+                </span>
               </p>
             </div>
             <div>
               <p className="text-[11px] uppercase tracking-wider text-slate-500">PM10</p>
               <p className="mt-0.5 font-mono text-2xl font-bold text-white tabular-nums">
-                {record.pm10}{' '}
-                <span className="text-xs font-normal text-slate-400">{record.pmUnit}</span>
+                {record.pm10 !== null && record.pm10 !== undefined ? record.pm10 : '—'}{' '}
+                <span className="text-xs font-normal text-slate-400">
+                  {record.pmUnit || 'ug/m3'}
+                </span>
               </p>
             </div>
           </div>

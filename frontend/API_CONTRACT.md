@@ -1,258 +1,96 @@
 # WinterWise AI — Frontend API Integration Contract
 
-> **Status:** `backend/ingest/lambda_function.py` schema is **CONFIRMED** from the repository.
-> `backend/analyze/` currently contains only `.gitkeep`, so all **Lambda #2 (`AnalyzeActivity`) Function URL** HTTP endpoints, request payloads, response payloads, and recommendation status enums below are **PROPOSED — PENDING CONFIRMATION** with `backend/analyze/` owner (**Karthikeyan S.**).
+> **Status:** Updated to match the confirmed **AWS Lambda #2 (`AnalyzeActivity`)** POST-only contract and `backend/ingest/lambda_function.py` DynamoDB schema.
 
 ---
 
-## 1. Confirmed DynamoDB Schema (`WinterWiseData`)
+## 1. Live Lambda #2 Endpoint
 
-Verified directly from `backend/ingest/lambda_function.py` (AWS region: `ap-south-1`).
+- **Method:** `POST` only (do **not** open in a browser with `GET`; non-`POST` returns `405 METHOD_NOT_ALLOWED`).
+- **Headers:** `Content-Type: application/json`
+- **Frontend configuration:** Set `VITE_USE_MOCK_API=false` and `VITE_API_URL=<Function URL without trailing slash>` in `frontend/.env` (gitignored).
+- **CORS owner:** AWS Lambda Function URL CORS configuration (`OPTIONS` preflight handled by AWS, not Lambda Python code).
 
-### Confirmed Ground Locations (Madurai, Tamil Nadu)
+---
 
-| `groundId` | `groundName` | `latitude` | `longitude` | `distanceKm` | Notes |
-| --- | --- | --- | --- | --- | --- |
-| `GROUND_EAST` | `East Hostel Ground` | `9.8821` | `78.0815` | `0.6` | Primary nearest ground |
-| `GROUND_WEST` | `West Sports Complex` | `9.8950` | `78.0650` | `1.8` | Secondary campus ground |
-| `GROUND_CITY` | `City Public Ground` | `9.9252` | `78.1198` | `3.2` | City reference ground |
-| `GROUND_STALE` | `Simulated Stale Ground` | `9.9400` | `78.1400` | `6.2` | Demo stale record (`ageMinutes: 140`, `ingestConfidenceScore: 0`, `ingestConfidenceLabel: "LOW"`) |
+## 2. Confirmed Request Body (`POST`)
 
-### Confirmed Item Fields
+Both activity analysis and Ask WinterWise chat use the **same** endpoint:
 
 ```json
 {
   "groundId": "GROUND_EAST",
-  "timestamp": "2026-12-19T08:30:00Z",
-  "groundName": "East Hostel Ground",
-  "latitude": 9.8821,
-  "longitude": 78.0815,
-  "dataSourceType": "gridded-model",
-  "fetchedAt": "2026-12-19T08:30:00Z",
-  "sourceTimestamp": "2026-12-19T08:15:00Z",
-  "weatherValidTime": "2026-12-19T08:15:00Z",
-  "airQualityValidTime": "2026-12-19T08:00:00Z",
-  "weatherSource": "open-meteo-forecast",
-  "airQualitySource": "open-meteo-air-quality",
-  "distanceKm": 0.6,
-  "ageMinutes": 15,
-  "tempC": 21.4,
-  "humidity": 78,
-  "windSpeedKmh": 11.2,
-  "weatherCode": 2,
-  "precipitationMm": 0.0,
-  "precipitationIntervalSeconds": 900,
-  "visibilityM": 7200,
-  "pm25": 18.6,
-  "pm10": 32.4,
-  "aqi": 64,
-  "aqiScale": "us_aqi",
-  "pmUnit": "ug/m3",
-  "ingestConfidenceScore": 90,
-  "ingestConfidenceLabel": "HIGH"
+  "activity": "walking",
+  "simulateStale": false,
+  "userQuestion": null
 }
 ```
 
-### Confirmed Clear Air Confidence Formula
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `groundId` | `string` | Yes | `GROUND_EAST`, `GROUND_WEST`, `GROUND_CITY`, `GROUND_STALE` (demo record) |
+| `activity` | `string` | Yes | `walking`, `cycling`, `travelling`, `outdoor_sports`, `college_commute`, `outdoor_events` |
+| `simulateStale` | `boolean` | No (default `false`) | Shifts effective `airQuality` timestamp in memory without modifying DynamoDB |
+| `userQuestion` | `string \| null` | No (default `null`) | Used by Ask WinterWise chat (max `300` chars enforced by backend validator & frontend) |
 
-From `_compute_confidence(age_minutes, distance_km)`:
-
-```text
-score = max(0, min(100, round(100 - (0.5 * age_minutes) - (5 * distance_km))))
-```
-
-| Score Range | `ingestConfidenceLabel` |
-| --- | --- |
-| `75 – 100` | `"HIGH"` |
-| `40 – 74` | `"MODERATE"` |
-| `0 – 39` | `"LOW"` |
-
-> **Note:** Open-Meteo ingest currently does **not** store `feelsLikeC` or `hourlyForecast` in `WinterWiseData`. In mock mode, those are flagged as mock-only preview data (`isMockPreview: true`). Lambda #2 should either compute/attach them or confirm whether they should be omitted.
+*(Note: `date`, `startTime`, and `durationMinutes` remain client-side metadata stored only in `My Schedule` and are **not** sent to Lambda #2.)*
 
 ---
 
-## 2. Proposed Lambda #2 Function URL Contract (PENDING CONFIRMATION)
+## 3. Confirmed Response Fields (`200 OK`)
 
-Frontend reads base URL from `import.meta.env.VITE_API_URL` (no trailing slash).
-All requests use standard CORS-compatible `fetch()` with `Content-Type: application/json` (no custom auth headers, no AWS credentials, no Gemini API keys in frontend).
+Translated to UI models by `src/services/responseAdapter.js` (never coerces `null` to `0`, never invents missing fields):
 
-### CORS Requirements on Lambda #2 Function URL
+- `requestId`, `analyzedAt`
+- `location`: `groundId`, `groundName`, `isSimulatedGround`, `coordinates: { lat, lon }`
+- `activity`
+- `simulation`: `simulateStale`, `simulatedAgeOffsetMinutes`, `agedDomains[]`, `note`
+- `decision`: `status` (`GO` | `CAUTION` | `DELAY` | `INSUFFICIENT_DATA`), `label`, `summary`, `determinedBy`, `reasons[]`
+- `scores.winterRisk`: `value` (number or `null`), `scale`, `level`, `profileUsed`, `isPartialData`, `overrideReasons[]`, `warnings[]`, `provisional`
+- `scores.confidence`: `value` (number or `null`), `scale`, `tier`, `scope`, `dataSourceType`, `warnings[]`, `provisional`
+- `weather`: `provenance`, `timestamps`, `temperatureC`, `humidityPct`, `windSpeedKph`, `weatherCode`, `precipitationMm`, `precipitationIntervalSeconds`, `visibilityKm`
+- `airQuality`: `provenance`, `timestamps`, `station: { available, id, name, distanceKm }`, `aqi: { value, standard, isCpcbNationalAqi, note }`, `pollutants: { pm25UgM3, pm10UgM3, unit }`
+- `recommendations[]` (deterministic string list)
+- `precautions[]` (deterministic string list)
+- `ai`: `status`, `provider`, `model`, `summary`, `activityImpact`, `precautions[]`, `timingAdvice`, `explanation`, `answer`, `canOverrideDecision` (always `false`), `fallbackUsed`, `errorCode?`, `errorMessage?`
+- `warnings[]`
 
-Allow:
-- `Access-Control-Allow-Origin`: Amplify frontend origin (or `*` for hackathon demo)
-- `Access-Control-Allow-Methods`: `GET, POST, OPTIONS`
-- `Access-Control-Allow-Headers`: `Content-Type`
-
----
-
-### Proposed Action A — Latest Environmental Snapshot (`GET` or `POST`)
-
-**Request:**
-`GET {VITE_API_URL}?groundId=GROUND_EAST` (or `POST` with `{ "action": "conditions", "groundId": "GROUND_EAST" }` — **pending confirmation** of routing convention).
-
-> Current frontend implementation calls `GET {VITE_API_URL}/conditions?groundId=GROUND_EAST` or `GET {VITE_API_URL}?groundId=GROUND_EAST` — see `src/services/api.js` (single constant to change once Karthikeyan confirms route path vs query param vs single POST body).
-
-**Expected Response (`200 OK`):**
-```json
-{
-  "record": { "...confirmed WinterWiseData fields above..." },
-  "feelsLikeC": 21.8,
-  "hourlyForecast": [
-    {
-      "time": "2026-12-19T09:00:00Z",
-      "tempC": 22.1,
-      "feelsLikeC": 22.4,
-      "humidity": 74,
-      "windSpeedKmh": 12.0,
-      "precipitationMm": 0.0,
-      "visibilityM": 7800,
-      "weatherCode": 2,
-      "aqi": 61,
-      "riskScore": 28
-    }
-  ]
-}
-```
-*(Fields `feelsLikeC` and `hourlyForecast` are optional in frontend mapping; the UI handles their absence gracefully without breaking.)*
+### Fields NOT Returned by Lambda #2 (Handled Gracefully)
+- `feelsLikeC` → shown as `—` in live mode
+- `hourlyForecast[]` → shows clean empty state in live mode
+- `betterTimings[]` / `alternatives[]` → hidden in live mode (deterministic `recommendations[]` and `ai.timingAdvice` shown instead)
+- `followUpSuggestions[]` → omitted in live mode
+- Physical `station.distanceKm` → shown as `"Model-based"` when `station.available === false` / `distanceKm === null`
 
 ---
 
-### Proposed Action B — Activity Risk Analysis (`POST {VITE_API_URL}`)
+## 4. Error Response Format
 
-**Request Body (proposed):**
 ```json
 {
-  "action": "analyze",
-  "groundId": "GROUND_EAST",
-  "activity": "cycling",
-  "date": "2026-12-19",
-  "startTime": "06:30",
-  "durationMinutes": 60
-}
-```
-
-Supported frontend activity IDs:
-- `walking` — Walking
-- `cycling` — Cycling
-- `travelling` — Travelling
-- `outdoor_sports` — Outdoor Sports
-- `college_commute` — College Commute
-- `outdoor_events` — Outdoor Events
-
-**Expected Response Body (`200 OK`, proposed):**
-```json
-{
-  "groundId": "GROUND_EAST",
-  "groundName": "East Hostel Ground",
-  "activity": "cycling",
-  "activityLabel": "Cycling",
-  "plannedWindow": {
-    "date": "2026-12-19",
-    "startTime": "06:30",
-    "durationMinutes": 60
+  "error": {
+    "code": "INVALID_REQUEST",
+    "message": "Human-readable error summary.",
+    "details": [{ "field": "activity", "issue": "Field is required." }]
   },
-  "riskScore": 38,
-  "riskLevel": "MODERATE",
-  "recommendationStatus": "CAUTION",
-  "confidenceScore": 90,
-  "confidenceLabel": "HIGH",
-  "staleWarning": null,
-  "summary": "Cool morning air with light mist reduces visibility slightly along open stretches.",
-  "weatherImpact": "Relative humidity at 78% and 11.2 km/h crosswind increase perceived chill during early cycling.",
-  "precautions": [
-    "Wear reflective layers and keep a front beam light active.",
-    "Pack a breathable windproof shell for the first 20 minutes."
-  ],
-  "betterTimings": [
-    {
-      "window": "08:00 – 09:00",
-      "riskScore": 22,
-      "reason": "Improved visibility and milder breeze after mist clears."
-    }
-  ],
-  "alternatives": [
-    {
-      "activity": "walking",
-      "label": "Brisk Walking",
-      "reason": "Lower wind chill exposure and safer stopping distance in light mist."
-    }
-  ],
-  "metrics": { "...confirmed WinterWiseData fields..." },
-  "analyzedAt": "2026-12-19T08:31:12Z",
-  "model": "gemini"
+  "requestId": "req-example-err"
 }
 ```
 
-#### Proposed `recommendationStatus` Enum (PENDING CONFIRMATION)
-
-| Value | UI Treatment |
-| --- | --- |
-| `"RECOMMENDED"` | Emerald/teal positive badge |
-| `"CAUTION"` | Amber advisory badge |
-| `"AVOID"` | Rose high-risk badge |
-| `"LOW_CONFIDENCE"` | Slate/amber data-freshness warning badge (when `confidenceLabel === "LOW"`) |
-
-> Confirm exact status strings with Karthikeyan S. before switching `VITE_USE_MOCK_API=false`.
+Frontend `src/services/api.js` extracts `error.code`, `error.message`, `error.details`, and `requestId`. When `VITE_USE_MOCK_API=false`, failed live requests **never** fall back to mock data.
 
 ---
 
-### Proposed Action C — Ask WinterWise Conversational AI (`POST {VITE_API_URL}`)
+## 5. Mock Mode
 
-**Request Body (proposed):**
-```json
-{
-  "action": "chat",
-  "groundId": "GROUND_EAST",
-  "message": "Is it safe to cycle at East Hostel Ground tomorrow at 6 AM?",
-  "context": {
-    "selectedActivity": "cycling",
-    "history": [
-      { "role": "user", "content": "..." },
-      { "role": "assistant", "content": "..." }
-    ]
-  }
-}
-```
-
-**Expected Response Body (`200 OK`, proposed):**
-```json
-{
-  "reply": "Based on the latest reading for East Hostel Ground (confidence 90/100, HIGH), early cycling carries a moderate risk score of 38/100...",
-  "confidenceScore": 90,
-  "confidenceLabel": "HIGH",
-  "groundId": "GROUND_EAST",
-  "referencedMetrics": {
-    "tempC": 21.4,
-    "humidity": 78,
-    "windSpeedKmh": 11.2,
-    "visibilityM": 7200,
-    "aqi": 64,
-    "pm25": 18.6
-  },
-  "followUpSuggestions": [
-    "What is the best time window today?",
-    "Compare with West Sports Complex"
-  ],
-  "answeredAt": "2026-12-19T08:32:00Z"
-}
-```
+Set `VITE_USE_MOCK_API=true` (default in `.env.example`) to run all views locally using `src/services/mockApi.js`. Mock and live `My Schedule` entries use separate `localStorage` keys:
+- Mock: `winterwise_schedule_mock_v1`
+- Live: `winterwise_schedule_live_v1`
 
 ---
 
-## 3. Environment Configuration
+## 6. Remaining Backend Items to Confirm During Live Testing
 
-Copy `frontend/.env.example` to `frontend/.env`:
-
-```env
-VITE_USE_MOCK_API=true
-VITE_API_URL=
-```
-
-When Lambda #2 is deployed:
-
-```env
-VITE_USE_MOCK_API=false
-VITE_API_URL=https://<your-id>.lambda-url.ap-south-1.on.aws
-```
-
-**Strict isolation rule:** When `VITE_USE_MOCK_API=false`, the frontend will **never** silently fall back to mock data. If `VITE_API_URL` is missing or the backend returns an error/invalid JSON, the UI surfaces a clear error state.
+1. Confirm AWS Lambda Function URL CORS allows `http://localhost:5173` (and future Amplify origin), method `POST`, and header `content-type`.
+2. Confirm risk weight profile mapping for `travelling`, `outdoor_sports`, `college_commute`, and `outdoor_events` (on `origin/feature/module-1-context`, those 4 currently fall back to `default` weights in `RISK_ACTIVITY_WEIGHTS`).
+3. Confirm whether `GROUND_STALE` is seeded in the live DynamoDB table (otherwise `POST` with `GROUND_STALE` returns `404 LOCATION_DATA_NOT_FOUND`; `simulateStale: true` works on live grounds without modifying DynamoDB).

@@ -32,12 +32,17 @@ export default function ActivityPlannerView({
   onChangePlan,
   selectedGroundId,
   onGroundChange,
+  simulateStale,
+  onChangeSimulateStale,
   conditions,
   onAnalyze,
   analyzing,
 }) {
   const record = conditions?.record;
-  const isStale = record?.ingestConfidenceLabel === 'LOW';
+  const isStale =
+    record?.ingestConfidenceLabel === 'LOW' ||
+    record?.ingestConfidenceLabel === 'VERY_LOW' ||
+    Boolean(simulateStale);
 
   const handleSelectActivity = (act) => {
     onChangePlan({
@@ -189,6 +194,26 @@ export default function ActivityPlannerView({
                   );
                 })}
               </div>
+              <p className="mt-2 text-[11px] text-slate-500">
+                Date, time, and duration are saved locally in My Schedule. Lambda #2 analyzes the latest reading for the selected ground and activity.
+              </p>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-navy-950/45 px-4 py-3 text-xs transition hover:border-aurora-cyan/35">
+                <div>
+                  <p className="font-semibold text-slate-200">Simulate Stale Air-Quality Reading</p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    Sends <span className="font-mono text-sky-300">simulateStale: true</span> to test Clear Air Confidence downgrade without altering DynamoDB.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(simulateStale)}
+                  onChange={(e) => onChangeSimulateStale(e.target.checked)}
+                  className="h-4 w-4 accent-cyan-400"
+                />
+              </label>
             </div>
           </div>
 
@@ -246,11 +271,17 @@ export default function ActivityPlannerView({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Humidity</span>
-                  <span className="font-mono text-slate-200">{record.humidity}%</span>
+                  <span className="font-mono text-slate-200">
+                    {record.humidity !== null && record.humidity !== undefined ? `${record.humidity}%` : '—'}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Wind Speed</span>
-                  <span className="font-mono text-slate-200">{record.windSpeedKmh} km/h</span>
+                  <span className="font-mono text-slate-200">
+                    {record.windSpeedKmh !== null && record.windSpeedKmh !== undefined
+                      ? `${record.windSpeedKmh} km/h`
+                      : '—'}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Visibility</span>
@@ -259,14 +290,23 @@ export default function ActivityPlannerView({
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400">US AQI / PM2.5</span>
+                  <span className="text-slate-400">
+                    {record.aqiScale === 'us_aqi' ? 'US AQI' : 'AQI'} / PM2.5
+                  </span>
                   <span className="font-mono text-slate-200">
-                    {record.aqi} · {record.pm25} µg/m³
+                    {record.aqi !== null && record.aqi !== undefined ? record.aqi : '—'} ·{' '}
+                    {record.pm25 !== null && record.pm25 !== undefined
+                      ? `${record.pm25} ${record.pmUnit || 'ug/m3'}`
+                      : '—'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-slate-400">Reading Age</span>
-                  <span className="font-mono text-slate-200">{record.ageMinutes} min</span>
+                  <span className="font-mono text-slate-200">
+                    {record.ageMinutes !== null && record.ageMinutes !== undefined
+                      ? `${record.ageMinutes} min`
+                      : '—'}
+                  </span>
                 </div>
               </div>
 
@@ -292,18 +332,17 @@ export default function ActivityPlannerView({
         </div>
 
         <div className="glass-subtle rounded-2xl p-4 text-xs leading-relaxed text-slate-400">
-          <p className="font-semibold text-slate-200">Proposed Request Payload</p>
+          <p className="font-semibold text-slate-200">Lambda #2 Request Payload</p>
           <p className="mt-1">
-            Matches <span className="font-mono text-sky-300">API_CONTRACT.md</span> (pending Lambda #2 confirmation).
+            Matches confirmed POST contract (<span className="font-mono text-sky-300">AnalyzeActivity</span>).
           </p>
           <pre className="mt-3 overflow-x-auto rounded-xl bg-navy-950/70 p-3 font-mono text-[11px] text-sky-200">
 {JSON.stringify(
   {
     groundId: selectedGroundId,
     activity: plan.activity,
-    date: plan.date,
-    startTime: plan.startTime,
-    durationMinutes: Number(plan.durationMinutes),
+    simulateStale: Boolean(simulateStale),
+    userQuestion: null,
   },
   null,
   2

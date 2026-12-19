@@ -30,11 +30,12 @@ export default function App() {
   const [conditionsError, setConditionsError] = useState(null);
 
   const [plan, setPlan] = useState({
-    activity: 'cycling',
+    activity: 'walking',
     date: getTodayInputDate(),
     startTime: '06:30',
-    durationMinutes: 60,
+    durationMinutes: 45,
   });
+  const [simulateStale, setSimulateStale] = useState(false);
 
   const [analysis, setAnalysis] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
@@ -62,22 +63,35 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const loadConditions = useCallback(async (groundId) => {
-    setConditionsLoading(true);
-    setConditionsError(null);
-    try {
-      const result = await fetchLatestConditions(groundId);
-      setConditions(result);
-    } catch (err) {
-      setConditionsError(err);
-    } finally {
-      setConditionsLoading(false);
-    }
-  }, []);
+  const loadConditions = useCallback(
+    async (groundId, opts = {}) => {
+      setConditionsLoading(true);
+      setConditionsError(null);
+      try {
+        const result = await fetchLatestConditions(groundId, {
+          activity: opts.activity || plan.activity,
+          simulateStale: opts.simulateStale ?? simulateStale,
+          plannedWindow: plan,
+        });
+        setConditions(result);
+        // Reuse the live Lambda #2 analysis response to avoid redundant Gemini calls
+        if (result.analysis) {
+          setAnalysis(result.analysis);
+        }
+      } catch (err) {
+        setConditionsError(err);
+      } finally {
+        setConditionsLoading(false);
+      }
+    },
+    [plan, simulateStale]
+  );
 
   useEffect(() => {
     loadConditions(selectedGroundId);
-  }, [selectedGroundId, loadConditions]);
+    // Intentionally fetch on ground or simulateStale change only (not every planner keystroke)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGroundId, simulateStale]);
 
   const handleGroundChange = (newGroundId) => {
     setSelectedGroundId(newGroundId);
@@ -88,6 +102,7 @@ export default function App() {
       const payload = {
         groundId: override.groundId || selectedGroundId,
         activity: override.activity || plan.activity,
+        simulateStale: override.simulateStale ?? simulateStale,
         date: override.date || plan.date,
         startTime: override.startTime || plan.startTime,
         durationMinutes: Number(override.durationMinutes || plan.durationMinutes),
@@ -100,13 +115,26 @@ export default function App() {
       try {
         const result = await analyzeActivity(payload);
         setAnalysis(result);
+        if (!result.isMockPreview && result.metrics) {
+          setConditions((prev) => ({
+            ...(prev || {}),
+            record: result.metrics,
+            feelsLikeC: null,
+            hourlyForecast: [],
+            simulation: result.simulation || null,
+            requestId: result.requestId || null,
+            analyzedAt: result.analyzedAt || null,
+            warnings: result.warnings || [],
+            isMockPreview: false,
+          }));
+        }
       } catch (err) {
         setAnalysisError(err);
       } finally {
         setAnalyzing(false);
       }
     },
-    [selectedGroundId, plan]
+    [selectedGroundId, plan, simulateStale]
   );
 
   const handleAddAnalysisToSchedule = () => {
@@ -157,12 +185,15 @@ export default function App() {
       const latest = await analyzeActivity({
         groundId: item.groundId,
         activity: item.activity,
+        simulateStale: false,
         date: item.date,
         startTime: item.startTime,
         durationMinutes: item.durationMinutes,
       });
 
-      const riskDelta = latest.riskScore - item.riskScore;
+      const hasBothScores =
+        typeof latest.riskScore === 'number' && typeof item.riskScore === 'number';
+      const riskDelta = hasBothScores ? latest.riskScore - item.riskScore : 0;
       const statusChanged = latest.recommendationStatus !== item.recommendationStatus;
       const shifted = Math.abs(riskDelta) >= 8 || statusChanged;
 
@@ -178,7 +209,7 @@ export default function App() {
                 weatherNote: latest.summary,
                 weatherChanged: shifted,
                 changeSummary: shifted
-                  ? `Status is now ${latest.recommendationStatus} (risk ${latest.riskScore}/100).`
+                  ? `Status is now ${latest.recommendationStatus}${latest.riskScore !== null && latest.riskScore !== undefined ? ` (risk ${latest.riskScore}/100)` : ''}.`
                   : undefined,
                 updatedAt: latest.analyzedAt || new Date().toISOString(),
               }
@@ -214,6 +245,9 @@ export default function App() {
     try {
       const response = await askWinterWise({
         groundId: selectedGroundId,
+        activity: plan.activity,
+        simulateStale,
+        userQuestion: text,
         message: text,
         context: {
           selectedActivity: plan.activity,
@@ -228,6 +262,7 @@ export default function App() {
         id: `a-${Date.now()}`,
         role: 'assistant',
         content: response.reply,
+        ai: response.ai || null,
         confidenceScore: response.confidenceScore,
         confidenceLabel: response.confidenceLabel,
         referencedMetrics: response.referencedMetrics,
@@ -325,6 +360,8 @@ export default function App() {
                 onChangePlan={setPlan}
                 selectedGroundId={selectedGroundId}
                 onGroundChange={handleGroundChange}
+                simulateStale={simulateStale}
+                onChangeSimulateStale={setSimulateStale}
                 conditions={conditions}
                 onAnalyze={() => runAnalysis()}
                 analyzing={analyzing}

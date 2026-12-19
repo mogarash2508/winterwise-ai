@@ -25,15 +25,15 @@ export default function ScheduleView({
   const filtered = items.filter((item) => {
     if (filter === 'changes') return item.weatherChanged;
     if (filter === 'advisory') {
-      return ['CAUTION', 'AVOID', 'LOW_CONFIDENCE'].includes(
+      return ['CAUTION', 'DELAY', 'INSUFFICIENT_DATA', 'AVOID', 'LOW_CONFIDENCE'].includes(
         String(item.recommendationStatus).toUpperCase()
       );
     }
     return true;
   });
 
-  const recommendedCount = items.filter(
-    (i) => String(i.recommendationStatus).toUpperCase() === 'RECOMMENDED'
+  const recommendedCount = items.filter((i) =>
+    ['GO', 'RECOMMENDED'].includes(String(i.recommendationStatus).toUpperCase())
   ).length;
   const changesCount = items.filter((i) => i.weatherChanged).length;
 
@@ -169,8 +169,12 @@ export default function ScheduleView({
                         Risk Score
                       </p>
                       <p className={`font-mono text-2xl font-bold tabular-nums ${riskMeta.textClass}`}>
-                        {item.riskScore}
-                        <span className="text-xs font-normal text-slate-500">/100</span>
+                        {item.riskScore !== null && item.riskScore !== undefined
+                          ? item.riskScore
+                          : '—'}
+                        {item.riskScore !== null && item.riskScore !== undefined && (
+                          <span className="text-xs font-normal text-slate-500">/100</span>
+                        )}
                       </p>
                       <p className="font-mono text-[10px] text-slate-500">
                         Updated {formatUtcToLocalTime(item.updatedAt)}

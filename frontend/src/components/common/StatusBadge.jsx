@@ -1,7 +1,7 @@
 import { getStatusBadgeStyle } from '../../utils/formatters';
 
-export default function StatusBadge({ status, size = 'md' }) {
-  const style = getStatusBadgeStyle(status);
+export default function StatusBadge({ status, label, size = 'md' }) {
+  const style = getStatusBadgeStyle(status, label);
   const sizeClass =
     size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-3 py-1 text-xs';
 
