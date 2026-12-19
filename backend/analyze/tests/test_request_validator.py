@@ -261,7 +261,46 @@ class TestLambdaHandler(unittest.TestCase):
                 f"Lambda must not emit CORS header: {key}",
             )
 
-    def test_valid_post_returns_501_not_fake_scores(self) -> None:
+    def test_valid_post_executes_pipeline_with_injected_mocks(self) -> None:
+        from datetime import datetime, timezone
+        from decimal import Decimal
+        import os
+
+        from lambda_function import handle_analyze_request
+
+        class _StubRepo:
+            def get_latest_by_ground_id(self, ground_id: str):
+                return {
+                    "groundId": ground_id,
+                    "timestamp": "2026-12-19T06:29:00Z",
+                    "groundName": "East Hostel Ground",
+                    "latitude": Decimal("9.8821"),
+                    "longitude": Decimal("78.0815"),
+                    "dataSourceType": "gridded-model",
+                    "fetchedAt": "2026-12-19T06:29:00Z",
+                    "sourceTimestamp": "2026-12-19T06:00:00Z",
+                    "weatherValidTime": "2026-12-19T06:15:00Z",
+                    "airQualityValidTime": "2026-12-19T06:00:00Z",
+                    "weatherSource": "open-meteo-forecast",
+                    "airQualitySource": "open-meteo-air-quality",
+                    "distanceKm": Decimal("0.6"),
+                    "ageMinutes": Decimal("29"),
+                    "tempC": Decimal("22.0"),
+                    "humidity": Decimal("65"),
+                    "windSpeedKmh": Decimal("8.0"),
+                    "weatherCode": Decimal("1"),
+                    "precipitationMm": Decimal("0.0"),
+                    "precipitationIntervalSeconds": Decimal("900"),
+                    "visibilityM": Decimal("10000"),
+                    "pm25": Decimal("10.0"),
+                    "pm10": Decimal("20.0"),
+                    "aqi": Decimal("40"),
+                    "aqiScale": "us_aqi",
+                    "pmUnit": "ug/m3",
+                    "ingestConfidenceScore": Decimal("83"),
+                    "ingestConfidenceLabel": "HIGH",
+                }
+
         event = _make_event(
             {
                 "groundId": "GROUND_EAST",
@@ -270,14 +309,23 @@ class TestLambdaHandler(unittest.TestCase):
                 "userQuestion": "Should I run outdoors?",
             }
         )
-        response = lambda_handler(event)
-        self.assertEqual(response["statusCode"], 501)
+        fixed_now = datetime(2026, 12, 19, 6, 30, 0, tzinfo=timezone.utc)
+        with patch.dict(os.environ, {}, clear=True):
+            response = handle_analyze_request(
+                event,
+                repository=_StubRepo(),
+                clock=lambda: fixed_now,
+            )
+        self.assertEqual(response["statusCode"], 200)
         self._assert_no_cors_headers(response)
         body = json.loads(response["body"])
-        self.assertEqual(body["status"], "NOT_IMPLEMENTED")
         self.assertEqual(body["requestId"], "req-test-001")
-        self.assertNotIn("scores", body)
-        self.assertNotIn("decision", body)
+        self.assertEqual(body["decision"]["status"], "GO")
+        self.assertEqual(body["decision"]["determinedBy"], "deterministic_engine")
+        self.assertEqual(body["scores"]["confidence"]["value"], 100)
+        self.assertEqual(body["scores"]["winterRisk"]["level"], "LOW")
+        self.assertEqual(body["ai"]["status"], "skipped_no_key")
+        self.assertTrue(body["ai"]["fallbackUsed"])
 
     def test_invalid_post_returns_400_structured_error(self) -> None:
         event = _make_event({"groundId": "BAD_ID", "activity": ""})

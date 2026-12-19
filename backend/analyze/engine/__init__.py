@@ -14,6 +14,10 @@ from engine.confidence_engine import (
     calculate_provenance_component,
     classify_confidence_tier,
 )
+from engine.decision_orchestrator import (
+    FinalDecisionResult,
+    orchestrate_decision,
+)
 from engine.risk_engine import (
     RiskComponent,
     RiskConfig,
@@ -34,6 +38,7 @@ __all__ = [
     "ConfidenceComponents",
     "ConfidenceConfig",
     "ConfidenceResult",
+    "FinalDecisionResult",
     "FreshnessComponent",
     "ProvenanceComponent",
     "RiskComponent",
@@ -52,4 +57,5 @@ __all__ = [
     "calculate_winter_risk",
     "classify_confidence_tier",
     "classify_risk_level",
+    "orchestrate_decision",
 ]

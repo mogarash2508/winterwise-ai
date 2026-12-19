@@ -181,10 +181,16 @@
   ],
   "ai": {
     "status": "ok",
-    "provider": "google_gemini",
-    "model": "TBD",
+    "provider": "google_gemini | deterministic_fallback",
+    "model": "gemini-3.5-flash-lite",
+    "summary": "Concise summary of the already-computed deterministic result.",
+    "activityImpact": "How current weather and US AQI affect the selected activity.",
+    "precautions": [
+      "Supplementary AI or deterministic precaution 1 (separate from top-level precautions)."
+    ],
+    "timingAdvice": "Timing advice consistent with the deterministic decision.",
     "explanation": "Concise natural-language explanation grounded in deterministic scores and data.",
-    "answer": "Direct response to userQuestion when provided, else null.",
+    "answer": "Direct response to userQuestion when provided, else empty string \"\".",
     "canOverrideDecision": false,
     "fallbackUsed": false
   }
@@ -200,21 +206,34 @@
 6. **CPCB National AQI safeguard:** `airQuality.aqi.isCpcbNationalAqi` is `true` **only** when required pollutant concentrations and a valid CPCB calculation are confirmed.
 7. **AI authority safeguard:** `ai.canOverrideDecision` is always `false`. Even when `ai.status` indicates a fallback, `decision` and `scores` remain intact.
 
-### Proposed `ai.status` Enum (TBD)
+### Proposed `ai.status` Enum (Module 2.7)
 | Value | Meaning |
 | --- | --- |
-| `ok` | Gemini responded with valid explanation text |
-| `skipped_no_key` | `GEMINI_API_KEY` not configured; deterministic fallback returned |
-| `fallback_timeout` | Gemini request exceeded timeout; deterministic fallback returned |
-| `fallback_error` | Gemini returned HTTP error, network error, or invalid output; deterministic fallback returned |
+| `ok` | Gemini returned valid structured JSON passing strict Python schema/length validation |
+| `skipped_no_key` | `GEMINI_API_KEY` not configured |
+| `http_error` | Gemini returned HTTP `4xx`/`5xx` (e.g., `400`, `429`, `500`) |
+| `timeout` | Gemini request exceeded `GEMINI_TIMEOUT_SECONDS` |
+| `tls_error` | TLS handshake/certificate failure |
+| `network_error` | DNS, socket, or connection failure |
+| `oversized_response` | Provider HTTP body exceeded `GEMINI_MAX_RESPONSE_BYTES` (`65536`) |
+| `empty_candidates` | Provider returned empty candidates or no text parts |
+| `safety_blocked` | Prompt or response blocked by safety filters |
+| `truncated_response` | Response ended with non-`STOP` `finishReason` (e.g., `MAX_TOKENS`) |
+| `invalid_json` | Response envelope or generated text could not be parsed as JSON |
+| `invalid_schema` | Generated JSON failed strict key/type/length/fence validation |
+| `config_error` | Invalid Gemini client configuration or model identifier |
 
-### Proposed `decision.status` Enum (TBD)
+> **Module 2.7 / 2.8 Boundary:** `gemini_client.py` (Module 2.7) returns `fallbackUsed: false` even on Gemini failures. `fallback_service.py` (Module 2.8) preserves the exact failure status in `ai.status` and sets `ai.provider: "deterministic_fallback"` and `ai.fallbackUsed: true` **only** when deterministic fallback content is actually generated and supplied. On Gemini `"ok"` with valid content, `ai.provider` is `"google_gemini"` and `ai.fallbackUsed` is `false`. `ai.canOverrideDecision` is always `false`.
+
+> **Precautions Separation:** AI-generated `ai.precautions` (max 6 entries, max 160 chars each) are supplementary and never replace deterministic top-level `precautions` or `recommendations`. `recommendedAction` is owned exclusively by deterministic Python logic.
+
+### Canonical `decision.status` Enum (Aligned with Module 2.6)
 | Value | Meaning |
 | --- | --- |
-| `GO` | Low risk and adequate confidence |
-| `CAUTION` | Moderate risk or reduced confidence requiring precautions |
-| `DELAY_OR_AVOID` | High/severe risk; recommend delaying or moving indoors |
-| `INSUFFICIENT_DATA` | Missing or unusable environmental data; cannot make a safe activity recommendation |
+| `GO` | Low risk, complete data, no overrides, and adequate confidence (`>= MIN_CONFIDENCE_FOR_GO`, checked in Module 2.9) |
+| `CAUTION` | Moderate risk, partial data, caution weather floor, or reduced/unavailable confidence |
+| `DELAY` | High risk or severe-weather / extreme single-hazard override |
+| `INSUFFICIENT_DATA` | Missing core inputs or insufficient available weight; cannot safely recommend activity |
 
 ---
 

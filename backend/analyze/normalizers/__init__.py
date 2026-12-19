@@ -1,4 +1,4 @@
-"""DynamoDB record normalization layer for AnalyzeActivity."""
+"""DynamoDB record normalization and in-memory stale simulation helpers."""
 
 from normalizers.reading_normalizer import (
     AirQualityData,
@@ -10,6 +10,10 @@ from normalizers.reading_normalizer import (
     WeatherData,
     normalize_dynamodb_item,
 )
+from normalizers.stale_simulator import (
+    SimulationMetadata,
+    apply_stale_simulation,
+)
 
 __all__ = [
     "AirQualityData",
@@ -17,7 +21,9 @@ __all__ = [
     "NormalizedReading",
     "ProvenanceData",
     "RawMetadata",
+    "SimulationMetadata",
     "StationData",
     "WeatherData",
+    "apply_stale_simulation",
     "normalize_dynamodb_item",
 ]

@@ -23,6 +23,20 @@ def _get_positive_int_env(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+def _get_positive_float_env(name: str, default: float) -> float:
+    """Read a positive finite float environment variable, falling back to default."""
+    import math
+
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        return default
+    return value if math.isfinite(value) and value > 0 else default
+
+
 # AWS / DynamoDB defaults confirmed from backend/ingest/lambda_function.py
 DYNAMODB_TABLE_NAME: str = os.environ.get("DYNAMODB_TABLE_NAME", "WinterWiseData")
 AWS_REGION: str = os.environ.get("AWS_REGION", "ap-south-1")
@@ -407,3 +421,86 @@ def validate_risk_config(
 
 
 validate_risk_config()
+
+# Gemini REST API configuration (Module 2.7)
+# Fixed official Google endpoint — never override hostname via environment variable.
+GEMINI_API_ORIGIN: str = "https://generativelanguage.googleapis.com"
+GEMINI_API_VERSION: str = "v1beta"
+GEMINI_MODEL: str = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or (
+    "gemini-3.5-flash-lite"
+)
+GEMINI_TIMEOUT_SECONDS: float = _get_positive_float_env("GEMINI_TIMEOUT_SECONDS", 12.0)
+GEMINI_MAX_OUTPUT_TOKENS: int = _get_positive_int_env("GEMINI_MAX_OUTPUT_TOKENS", 512)
+GEMINI_MAX_RESPONSE_BYTES: int = _get_positive_int_env("GEMINI_MAX_RESPONSE_BYTES", 65536)
+
+# Strict Python post-validation limits for Gemini structured JSON output
+GEMINI_SUMMARY_MAX_LEN: int = 280
+GEMINI_ACTIVITY_IMPACT_MAX_LEN: int = 400
+GEMINI_TIMING_ADVICE_MAX_LEN: int = 280
+GEMINI_EXPLANATION_MAX_LEN: int = 600
+GEMINI_ANSWER_MAX_LEN: int = 400
+GEMINI_MAX_PRECAUTIONS: int = 6
+GEMINI_PRECAUTION_MAX_LEN: int = 160
+
+_GEMINI_MODEL_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+
+
+def validate_gemini_model_name(model_name: object) -> str:
+    """Validate Gemini model identifier to prevent URL injection/traversal."""
+    import re
+
+    if not isinstance(model_name, str):
+        raise ValueError("GEMINI_MODEL must be a string.")
+    cleaned = model_name.strip()
+    if not cleaned or not re.fullmatch(_GEMINI_MODEL_NAME_PATTERN, cleaned):
+        raise ValueError(
+            "GEMINI_MODEL must contain only alphanumeric, dot, underscore, or hyphen characters."
+        )
+    if ".." in cleaned:
+        raise ValueError("GEMINI_MODEL must not contain path traversal sequences.")
+    return cleaned
+
+
+def validate_gemini_config(
+    *,
+    model: str = GEMINI_MODEL,
+    timeout_seconds: float = GEMINI_TIMEOUT_SECONDS,
+    max_output_tokens: int = GEMINI_MAX_OUTPUT_TOKENS,
+    max_response_bytes: int = GEMINI_MAX_RESPONSE_BYTES,
+) -> None:
+    """Validate Gemini REST configuration parameters."""
+    validate_gemini_model_name(model)
+    timeout_dec = _require_finite_decimal(timeout_seconds, "GEMINI_TIMEOUT_SECONDS")
+    if timeout_dec <= Decimal("0") or timeout_dec > Decimal("60"):
+        raise ValueError("GEMINI_TIMEOUT_SECONDS must be between 0 and 60.")
+    _require_int(max_output_tokens, "GEMINI_MAX_OUTPUT_TOKENS")
+    if not (1 <= max_output_tokens <= 4096):
+        raise ValueError("GEMINI_MAX_OUTPUT_TOKENS must be between 1 and 4096.")
+    _require_int(max_response_bytes, "GEMINI_MAX_RESPONSE_BYTES")
+    if not (1024 <= max_response_bytes <= 1_048_576):
+        raise ValueError("GEMINI_MAX_RESPONSE_BYTES must be between 1024 and 1048576.")
+
+
+validate_gemini_config()
+
+# Non-destructive stale-data simulation configuration (Module 2.9)
+SIMULATE_STALE_OFFSET_MINUTES: int = _get_positive_int_env(
+    "SIMULATE_STALE_OFFSET_MINUTES", 360
+)
+SIMULATE_STALE_AGED_DOMAINS: tuple[str, ...] = ("air_quality",)
+
+
+def validate_simulation_config(
+    *,
+    offset_minutes: int = SIMULATE_STALE_OFFSET_MINUTES,
+    aged_domains: tuple[str, ...] = SIMULATE_STALE_AGED_DOMAINS,
+) -> None:
+    """Validate simulateStale offset and aged-domain settings."""
+    _require_int(offset_minutes, "SIMULATE_STALE_OFFSET_MINUTES")
+    if not (1 <= offset_minutes <= 10080):
+        raise ValueError("SIMULATE_STALE_OFFSET_MINUTES must be between 1 and 10080.")
+    if not isinstance(aged_domains, tuple) or aged_domains != ("air_quality",):
+        raise ValueError("SIMULATE_STALE_AGED_DOMAINS must be ('air_quality',).")
+
+
+validate_simulation_config()
