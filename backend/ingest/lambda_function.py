@@ -19,6 +19,9 @@ REQUEST_TIMEOUT_SECONDS = 15
 
 WEATHER_SOURCE = "open-meteo-forecast"
 AIR_QUALITY_SOURCE = "open-meteo-air-quality"
+DATA_SOURCE_TYPE = "gridded-model"
+AQI_SCALE = "us_aqi"
+PM_UNIT = "ug/m3"
 
 LOCATIONS = [
     {
@@ -48,7 +51,9 @@ _dynamodb = boto3.resource("dynamodb", region_name=AWS_REGION)
 
 
 def _to_decimal(value):
-    """Convert numeric values to Decimal for DynamoDB compatibility."""
+    """Convert non-null numeric values to Decimal for DynamoDB compatibility."""
+    if value is None:
+        return None
     if isinstance(value, Decimal):
         return value
     return Decimal(str(value))
@@ -112,7 +117,7 @@ def _build_live_item(location, fetched_dt):
     weather_url = (
         f"https://api.open-meteo.com/v1/forecast"
         f"?latitude={lat}&longitude={lon}"
-        f"&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code"
+        f"&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,precipitation,visibility"
         f"&timezone=UTC"
     )
     air_quality_url = (
@@ -134,18 +139,27 @@ def _build_live_item(location, fetched_dt):
     source_dt = min(weather_dt, aq_dt)
 
     fetched_at = _format_utc(fetched_dt)
+    weather_valid_time = _format_utc(weather_dt)
+    aq_valid_time = _format_utc(aq_dt)
     source_timestamp = _format_utc(source_dt)
     age_minutes = max(0, round((fetched_dt - source_dt).total_seconds() / 60))
 
     distance_km = location["distanceKm"]
-    confidence_score, confidence_label = _compute_confidence(age_minutes, distance_km)
+    ingest_confidence_score, ingest_confidence_label = _compute_confidence(
+        age_minutes, distance_km
+    )
 
     return {
         "groundId": location["groundId"],
         "timestamp": fetched_at,
         "groundName": location["groundName"],
+        "latitude": _to_decimal(lat),
+        "longitude": _to_decimal(lon),
+        "dataSourceType": DATA_SOURCE_TYPE,
         "fetchedAt": fetched_at,
         "sourceTimestamp": source_timestamp,
+        "weatherValidTime": weather_valid_time,
+        "airQualityValidTime": aq_valid_time,
         "weatherSource": WEATHER_SOURCE,
         "airQualitySource": AIR_QUALITY_SOURCE,
         "distanceKm": _to_decimal(distance_km),
@@ -154,11 +168,15 @@ def _build_live_item(location, fetched_dt):
         "humidity": _to_decimal(weather_current["relative_humidity_2m"]),
         "windSpeedKmh": _to_decimal(weather_current["wind_speed_10m"]),
         "weatherCode": _to_decimal(weather_current["weather_code"]),
+        "precipitationMm": _to_decimal(weather_current.get("precipitation")),
+        "visibilityM": _to_decimal(weather_current.get("visibility")),
         "pm25": _to_decimal(aq_current["pm2_5"]),
         "pm10": _to_decimal(aq_current["pm10"]),
         "aqi": _to_decimal(aq_current["us_aqi"]),
-        "confidenceScore": _to_decimal(confidence_score),
-        "confidenceLabel": confidence_label,
+        "aqiScale": AQI_SCALE,
+        "pmUnit": PM_UNIT,
+        "ingestConfidenceScore": _to_decimal(ingest_confidence_score),
+        "ingestConfidenceLabel": ingest_confidence_label,
     }
 
 
@@ -172,8 +190,13 @@ def _build_stale_item(fetched_dt):
         "groundId": "GROUND_STALE",
         "timestamp": fetched_at,
         "groundName": "Simulated Stale Ground",
+        "latitude": _to_decimal(9.9400),
+        "longitude": _to_decimal(78.1400),
+        "dataSourceType": DATA_SOURCE_TYPE,
         "fetchedAt": fetched_at,
         "sourceTimestamp": source_timestamp,
+        "weatherValidTime": source_timestamp,
+        "airQualityValidTime": source_timestamp,
         "weatherSource": WEATHER_SOURCE,
         "airQualitySource": AIR_QUALITY_SOURCE,
         "distanceKm": _to_decimal(6.2),
@@ -182,11 +205,15 @@ def _build_stale_item(fetched_dt):
         "humidity": _to_decimal(62),
         "windSpeedKmh": _to_decimal(9.0),
         "weatherCode": _to_decimal(3),
+        "precipitationMm": _to_decimal(0.0),
+        "visibilityM": _to_decimal(8000),
         "pm25": _to_decimal(12.4),
         "pm10": _to_decimal(21.0),
         "aqi": _to_decimal(45),
-        "confidenceScore": _to_decimal(0),
-        "confidenceLabel": "LOW",
+        "aqiScale": AQI_SCALE,
+        "pmUnit": PM_UNIT,
+        "ingestConfidenceScore": _to_decimal(0),
+        "ingestConfidenceLabel": "LOW",
     }
 
 
