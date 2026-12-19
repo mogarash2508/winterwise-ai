@@ -1,0 +1,389 @@
+import { useState, useEffect, useCallback } from 'react';
+import { CheckCircle2 } from 'lucide-react';
+import Sidebar from './components/layout/Sidebar';
+import Header from './components/layout/Header';
+import MobileNav from './components/layout/MobileNav';
+import ErrorBanner from './components/common/ErrorBanner';
+import DashboardView from './components/views/DashboardView';
+import ActivityPlannerView from './components/views/ActivityPlannerView';
+import RecommendationsView from './components/views/RecommendationsView';
+import AskWinterWiseView from './components/views/AskWinterWiseView';
+import ScheduleView from './components/views/ScheduleView';
+import { DEFAULT_GROUND_ID } from './constants/grounds';
+import {
+  fetchLatestConditions,
+  analyzeActivity,
+  askWinterWise,
+} from './services/api';
+import { INITIAL_MOCK_SCHEDULE } from './services/mockApi';
+import { ENV } from './config/env';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import { getTodayInputDate } from './utils/formatters';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [selectedGroundId, setSelectedGroundId] = useState(DEFAULT_GROUND_ID);
+  const [conditions, setConditions] = useState(null);
+  const [conditionsLoading, setConditionsLoading] = useState(true);
+  const [conditionsError, setConditionsError] = useState(null);
+
+  const [plan, setPlan] = useState({
+    activity: 'cycling',
+    date: getTodayInputDate(),
+    startTime: '06:30',
+    durationMinutes: 60,
+  });
+
+  const [analysis, setAnalysis] = useState(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisError, setAnalysisError] = useState(null);
+
+  const [messages, setMessages] = useState([]);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState(null);
+
+  const scheduleStorageKey = ENV.useMockApi
+    ? 'winterwise_schedule_mock_v1'
+    : 'winterwise_schedule_live_v1';
+
+  const [schedule, setSchedule] = useLocalStorage(
+    scheduleStorageKey,
+    ENV.useMockApi ? INITIAL_MOCK_SCHEDULE : []
+  );
+  const [refreshingScheduleId, setRefreshingScheduleId] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((text) => {
+    setToast(text);
+    setTimeout(() => {
+      setToast((prev) => (prev === text ? null : prev));
+    }, 3200);
+  }, []);
+
+  const loadConditions = useCallback(async (groundId) => {
+    setConditionsLoading(true);
+    setConditionsError(null);
+    try {
+      const result = await fetchLatestConditions(groundId);
+      setConditions(result);
+    } catch (err) {
+      setConditionsError(err);
+    } finally {
+      setConditionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadConditions(selectedGroundId);
+  }, [selectedGroundId, loadConditions]);
+
+  const handleGroundChange = (newGroundId) => {
+    setSelectedGroundId(newGroundId);
+  };
+
+  const runAnalysis = useCallback(
+    async (override = {}) => {
+      const payload = {
+        groundId: override.groundId || selectedGroundId,
+        activity: override.activity || plan.activity,
+        date: override.date || plan.date,
+        startTime: override.startTime || plan.startTime,
+        durationMinutes: Number(override.durationMinutes || plan.durationMinutes),
+      };
+
+      setAnalyzing(true);
+      setAnalysisError(null);
+      setActiveTab('recommendations');
+
+      try {
+        const result = await analyzeActivity(payload);
+        setAnalysis(result);
+      } catch (err) {
+        setAnalysisError(err);
+      } finally {
+        setAnalyzing(false);
+      }
+    },
+    [selectedGroundId, plan]
+  );
+
+  const handleAddAnalysisToSchedule = () => {
+    if (!analysis) return;
+    const key = `${analysis.groundId}-${analysis.activity}-${analysis.plannedWindow?.date}-${analysis.plannedWindow?.startTime}`;
+    const exists = schedule.some(
+      (item) => `${item.groundId}-${item.activity}-${item.date}-${item.startTime}` === key
+    );
+    if (exists) {
+      showToast('This activity window is already in your schedule.');
+      return;
+    }
+
+    const newItem = {
+      id: `sched-${Date.now()}`,
+      activity: analysis.activity,
+      activityLabel: analysis.activityLabel,
+      groundId: analysis.groundId,
+      groundName: analysis.groundName,
+      date: analysis.plannedWindow?.date,
+      startTime: analysis.plannedWindow?.startTime,
+      durationMinutes: analysis.plannedWindow?.durationMinutes,
+      riskScore: analysis.riskScore,
+      recommendationStatus: analysis.recommendationStatus,
+      confidenceScore: analysis.confidenceScore,
+      confidenceLabel: analysis.confidenceLabel,
+      weatherNote: analysis.summary,
+      weatherChanged: false,
+      updatedAt: analysis.analyzedAt || new Date().toISOString(),
+    };
+    setSchedule((prev) => [newItem, ...prev]);
+    showToast(`${analysis.activityLabel} saved to My Schedule`);
+  };
+
+  const isCurrentAnalysisScheduled = analysis
+    ? schedule.some(
+        (item) =>
+          item.groundId === analysis.groundId &&
+          item.activity === analysis.activity &&
+          item.date === analysis.plannedWindow?.date &&
+          item.startTime === analysis.plannedWindow?.startTime
+      )
+    : false;
+
+  const handleRefreshScheduleItem = async (item) => {
+    setRefreshingScheduleId(item.id);
+    try {
+      const latest = await analyzeActivity({
+        groundId: item.groundId,
+        activity: item.activity,
+        date: item.date,
+        startTime: item.startTime,
+        durationMinutes: item.durationMinutes,
+      });
+
+      const riskDelta = latest.riskScore - item.riskScore;
+      const statusChanged = latest.recommendationStatus !== item.recommendationStatus;
+      const shifted = Math.abs(riskDelta) >= 8 || statusChanged;
+
+      setSchedule((prev) =>
+        prev.map((entry) =>
+          entry.id === item.id
+            ? {
+                ...entry,
+                riskScore: latest.riskScore,
+                recommendationStatus: latest.recommendationStatus,
+                confidenceScore: latest.confidenceScore,
+                confidenceLabel: latest.confidenceLabel,
+                weatherNote: latest.summary,
+                weatherChanged: shifted,
+                changeSummary: shifted
+                  ? `Status is now ${latest.recommendationStatus} (risk ${latest.riskScore}/100).`
+                  : undefined,
+                updatedAt: latest.analyzedAt || new Date().toISOString(),
+              }
+            : entry
+        )
+      );
+      showToast(`Refreshed ${item.activityLabel}`);
+    } catch (err) {
+      setAnalysisError(err);
+      showToast('Failed to refresh schedule item');
+    } finally {
+      setRefreshingScheduleId(null);
+    }
+  };
+
+  const handleRemoveScheduleItem = (id) => {
+    setSchedule((prev) => prev.filter((item) => item.id !== id));
+    showToast('Activity removed from schedule');
+  };
+
+  const handleSendChat = async (text) => {
+    const userMsg = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      content: text,
+      timestamp: new Date().toISOString(),
+    };
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    setChatSending(true);
+    setChatError(null);
+
+    try {
+      const response = await askWinterWise({
+        groundId: selectedGroundId,
+        message: text,
+        context: {
+          selectedActivity: plan.activity,
+          history: nextHistory.slice(-8).map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+        },
+      });
+
+      const assistantMsg = {
+        id: `a-${Date.now()}`,
+        role: 'assistant',
+        content: response.reply,
+        confidenceScore: response.confidenceScore,
+        confidenceLabel: response.confidenceLabel,
+        referencedMetrics: response.referencedMetrics,
+        followUpSuggestions: response.followUpSuggestions || [],
+        timestamp: response.answeredAt || new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err) {
+      setChatError(err);
+    } finally {
+      setChatSending(false);
+    }
+  };
+
+  const handlePlanBetterTiming = (newStartTime) => {
+    const cleaned = /^\d{2}:\d{2}$/.test(newStartTime) ? newStartTime : plan.startTime;
+    setPlan((prev) => ({ ...prev, startTime: cleaned }));
+    runAnalysis({ startTime: cleaned });
+  };
+
+  const handleTryAlternative = (altActivityId) => {
+    setPlan((prev) => ({ ...prev, activity: altActivityId }));
+    runAnalysis({ activity: altActivityId });
+  };
+
+  const handleAskFollowUp = () => {
+    setActiveTab('chat');
+    if (analysis) {
+      handleSendChat(
+        `Give me more details about my ${analysis.activityLabel} plan at ${analysis.groundName} (${analysis.plannedWindow?.startTime}, risk score ${analysis.riskScore}/100).`
+      );
+    }
+  };
+
+  return (
+    <div className="winter-canvas min-h-screen text-slate-100">
+      <div className="frost-grid min-h-screen">
+        <Sidebar
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          scheduleCount={schedule.length}
+          hasAnalysis={Boolean(analysis)}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+        />
+
+        <div className="flex min-h-screen flex-col lg:pl-64">
+          <Header
+            activeTab={activeTab}
+            selectedGroundId={selectedGroundId}
+            onGroundChange={handleGroundChange}
+            conditions={conditions}
+            loading={conditionsLoading}
+            onRefresh={() => loadConditions(selectedGroundId)}
+            onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          />
+
+          <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 lg:px-8 lg:pb-10">
+            {/* Global Conditions Fetch Error */}
+            {conditionsError && (
+              <div className="mb-5">
+                <ErrorBanner
+                  title="Could not load ground conditions"
+                  message={conditionsError.message}
+                  code={conditionsError.code}
+                  onRetry={() => loadConditions(selectedGroundId)}
+                />
+              </div>
+            )}
+
+            {/* Global Analysis Error (shown on Planner / Recommendations) */}
+            {analysisError &&
+              (activeTab === 'planner' || activeTab === 'recommendations') && (
+                <div className="mb-5">
+                  <ErrorBanner
+                    title="Activity analysis failed"
+                    message={analysisError.message}
+                    code={analysisError.code}
+                    onRetry={() => runAnalysis()}
+                  />
+                </div>
+              )}
+
+            {activeTab === 'dashboard' && (
+              <DashboardView
+                conditions={conditions}
+                loading={conditionsLoading}
+                onNavigate={setActiveTab}
+              />
+            )}
+
+            {activeTab === 'planner' && (
+              <ActivityPlannerView
+                plan={plan}
+                onChangePlan={setPlan}
+                selectedGroundId={selectedGroundId}
+                onGroundChange={handleGroundChange}
+                conditions={conditions}
+                onAnalyze={() => runAnalysis()}
+                analyzing={analyzing}
+              />
+            )}
+
+            {activeTab === 'recommendations' && (
+              <RecommendationsView
+                analysis={analysis}
+                analyzing={analyzing}
+                onRerun={() => runAnalysis()}
+                onAddToSchedule={handleAddAnalysisToSchedule}
+                isAddedToSchedule={isCurrentAnalysisScheduled}
+                onAskFollowUp={handleAskFollowUp}
+                onPlanTiming={handlePlanBetterTiming}
+                onTryAlternative={handleTryAlternative}
+                onGoToPlanner={() => setActiveTab('planner')}
+              />
+            )}
+
+            {activeTab === 'chat' && (
+              <AskWinterWiseView
+                messages={messages}
+                sending={chatSending}
+                error={chatError}
+                onSendMessage={handleSendChat}
+                onClearChat={() => {
+                  setMessages([]);
+                  setChatError(null);
+                }}
+                conditions={conditions}
+              />
+            )}
+
+            {activeTab === 'schedule' && (
+              <ScheduleView
+                items={schedule}
+                onRemove={handleRemoveScheduleItem}
+                onRefreshItem={handleRefreshScheduleItem}
+                refreshingId={refreshingScheduleId}
+                onAddNew={() => setActiveTab('planner')}
+              />
+            )}
+          </main>
+        </div>
+
+        <MobileNav activeTab={activeTab} onSelectTab={setActiveTab} />
+
+        {/* Subtle toast */}
+        {toast && (
+          <div
+            role="status"
+            className="fixed bottom-20 right-4 z-40 flex items-center gap-2 rounded-xl border border-aurora-cyan/35 bg-navy-900/95 px-4 py-2.5 text-xs font-medium text-white shadow-2xl backdrop-blur-xl lg:bottom-6 lg:right-6"
+          >
+            <CheckCircle2 className="h-4 w-4 text-aurora-cyan" />
+            <span>{toast}</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
