@@ -6,6 +6,15 @@ All scores and final decisions are computed deterministically in Python. Google 
 
 ---
 
+## Live Production URLs (`ap-south-1`)
+
+| Surface | Live URL | Branch / Notes | Status |
+| --- | --- | --- | :---: |
+| **Production Frontend (AWS Amplify)** | https://winterwise-ai.amplify.app | `feature/akchithbalaji-frontend` | **LIVE** |
+| **AnalyzeActivity Lambda Function URL** | https://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws | `POST` JSON · CORS allows exactly `http://localhost:5173` and `https://winterwise-ai.amplify.app` | **LIVE** |
+
+---
+
 ## Architecture Diagram
 
 ![WinterWise AI AWS Architecture](WINTERWISE_ARCHITECTURE.png)
@@ -15,83 +24,85 @@ All scores and final decisions are computed deterministically in Python. Google 
 
 ---
 
-## Confirmed AWS Infrastructure (`ap-south-1`)
+## Confirmed Live AWS Infrastructure (`ap-south-1`)
 
-The table below reflects confirmed live deployment status alongside items still pending completion. No unconfirmed URLs or domains are invented.
-
-| Component | Resource / Name | Status | Details |
+| Component | Resource / Endpoint | Status | Details |
 | --- | --- | :---: | --- |
-| **AWS Region** | `ap-south-1` | **Confirmed** | Primary deployment region for ingestion, storage, and analysis |
+| **AWS Region** | `ap-south-1` | **LIVE** | Primary deployment region for ingestion, storage, analysis, and hosting |
 | **Amazon EventBridge** | `WinterWise30MinIngest` | **LIVE** | Scheduled rule triggering `IngestWinterData` every **30 minutes** |
 | **AWS Lambda #1** | `IngestWinterData` | **LIVE** | Fetches Open-Meteo Weather & Air Quality APIs (`UTC`), normalizes units, computes ingest snapshot (`ingestConfidenceScore`), writes 28-attribute items to DynamoDB (`GROUND_STALE` seeded when `seed_stale=true`) |
 | **Amazon DynamoDB** | `WinterWiseData` | **LIVE** | Shared store keyed by `groundId` (PK) and `timestamp` (SK = `fetchedAt`). Supports `GROUND_EAST`, `GROUND_WEST`, `GROUND_CITY`, and `GROUND_STALE` *(demo/test record)* |
 | **IAM Role (Lambda #2)** | `WinterWiseAnalyzeLambdaRole` | **LIVE** | Least-privilege role: **CloudWatch Logs** + read-only **`Query` / `GetItem`** access on `WinterWiseData` |
-| **AWS Lambda #2** | `AnalyzeActivity` | **LIVE*** | Backend implementation confirmed deployed/working by backend team (`backend/analyze/`). Computes Confidence (`60+30+10`), Winter Risk (`0–100`), decision, and supports in-memory `simulateStale` (`−360` min AQ only) |
-| **Google Gemini API** | `v1beta` REST | **LIVE*** | Integration confirmed working by backend team for explanation-only JSON + deterministic Python fallback |
-| **Lambda Function URL** | *TBD* | **PENDING** | Final Function URL not yet finalized / confirmed |
-| **CORS & `OPTIONS` Preflight** | Function URL CORS | **PENDING** | Configuration and live browser verification still pending |
-| **Frontend API Integration** | React → Function URL | **PENDING** | Live React frontend-to-backend integration still pending |
-| **AWS Amplify Hosting** | *TBD* | **PENDING** | Production Amplify deployment domain not yet confirmed |
+| **AWS Lambda #2** | `AnalyzeActivity` | **LIVE** | Live-verified on commit `b7bee0a` (`backend/analyze/`). Computes Confidence (`60+30+10`), Winter Risk (`0–100`, 13 activity profiles), decision, and supports in-memory `simulateStale` (`−360` min AQ only) |
+| **Google Gemini API** | `v1beta` REST | **LIVE** | Explanation-only JSON + optional Q&A with deterministic Python fallback (`canOverrideDecision: false`) |
+| **Lambda Function URL** | `https://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws` | **LIVE** | Public `POST` JSON endpoint; sole owner of CORS & `OPTIONS` preflight |
+| **CORS Policy** | Function URL CORS | **LIVE** | Permits **exactly** `http://localhost:5173` and `https://winterwise-ai.amplify.app` |
+| **AWS Amplify Hosting** | `https://winterwise-ai.amplify.app` | **LIVE** | Production React/Vite/Tailwind build deployed from branch `feature/akchithbalaji-frontend` |
 
-\* Confirmed deployed/working by backend team; end-to-end public Function URL + frontend browser verification remains pending.
+---
+
+## Live-Verified Scoring Configuration (`b7bee0a`)
+
+### Confidence Tier Thresholds (`scope: "air_quality"`, `60 + 30 + 10 = 100`)
+- **`HIGH`:** `75–100`
+- **`MODERATE`:** `40–74`
+- **`LOW`:** `0–39`
+- **`UNAVAILABLE`:** `null` (missing, invalid, or future timestamp, or no usable AQ metrics)
+- **`MIN_CONFIDENCE_FOR_GO = 40`:** Scores `< 40` (`LOW`) downgrade `LOW` risk to `CAUTION` (`confidence_below_go_threshold`); score `40` is classified as **`MODERATE`** and permits `GO` when Winter Risk is `LOW` and all other deterministic checks pass.
+
+### Activity Weight Profiles (`13` Total Profiles)
+Includes all **6 frontend activities** plus 7 baseline/additional profiles in `backend/analyze/config.py`:
+- **Frontend activities (6):** `walking`, `cycling`, `travelling`, `outdoor_sports`, `college_commute`, `outdoor_events`
+- **Additional backend profiles (7):** `default`, `running`, `jogging`, `commuting`, `kids_play`, `elderly_walk`, `outdoor_work`
 
 ---
 
 ## Frontend Application Overview
 
-Built with **React, Vite, and Tailwind CSS** (hosting on AWS Amplify pending production domain):
+Hosted live at **https://winterwise-ai.amplify.app** (`feature/akchithbalaji-frontend`), built with **React, Vite, and Tailwind CSS**:
 - **Dashboard** — Current weather, `US AQI` (distinct from CPCB National AQI), Confidence, Winter Risk, and decision status
-- **Activity Planner** — Activity-specific risk & guidance selection
+- **Activity Planner** — Activity-specific risk & guidance across the 6 frontend activities
 - **AI Insights** — Grounded Gemini explanation (or deterministic fallback summary)
 - **Ask WinterWise** — Optional Q&A grounded in deterministic readings (`userQuestion`)
 - **My Schedule** — Outdoor session planning view
 
 ---
 
-## V2 Test Dataset & Edge-Case Scenarios (`winterwise_test_cases_v2/`)
+## V2 Test Dataset & Edge-Case Scenarios
 
-All five synthetic fixtures follow the exact **28-attribute** schema written by `IngestWinterData`, have unique `(groundId, timestamp)` keys (no DynamoDB collisions), use Python's actual `round()` (round-half-to-even) for `ingestConfidenceScore`, and include illustrative `precipitationIntervalSeconds: 900` *(pending live Open-Meteo interval confirmation)*.
+All five synthetic fixtures follow the exact **28-attribute** schema written by `IngestWinterData`, have unique `(groundId, timestamp)` keys (no DynamoDB collisions), use Python's actual `round()` (round-half-to-even) for `ingestConfidenceScore`, and include illustrative `precipitationIntervalSeconds: 900`.
 
-The original v1 fixtures (`winterwise_test_cases/`) remain preserved and unmodified.
-
-| Fixture | Scenario | `groundId` / `timestamp` | Offline Result (`@ 2026-12-19T09:00:00Z`, `walking`) | Key Behaviour Verified |
+| Fixture | Scenario | `groundId` / `timestamp` | Offline Baseline (`@ 09:00:00Z`, `walking`)* | Updated `b7bee0a` Tier / Key Behaviour |
 | --- | --- | --- | --- | --- |
 | `test_normal.json` | Fresh normal reading | `GROUND_EAST` / `09:00:00Z` | Conf **`100` (`HIGH`)** · Risk **`11` (`LOW`)** · **`GO`** | Complete baseline path; `100%` risk weight; `simulateStale` baseline |
-| `test_moderately_stale.json` | Moderately stale reading | `GROUND_EAST` / `08:30:00Z` | Conf **`70` (`MODERATE`)*** · Risk **`11` (`LOW`)** · **`GO`** | Linear freshness decay (`60 < age ≤ 180` min) without collision on `GROUND_EAST` |
-| `test_distant.json` | Distant model-based reading (`distanceKm: 3.2`) | `GROUND_CITY` / `09:00:00Z` | Conf **`100` (`HIGH`)** · Risk **`11` (`LOW`)** · **`GO`** | Ignores simulated `distanceKm` for `model_based` data; fixes Python `round(76.5) = 76` |
-| `test_severely_stale.json` | Severely stale (`age > 360` min) + simulated ground | `GROUND_STALE` / `09:00:00Z` | Conf **`40` (`LOW`)** · Risk **`11` (`LOW`)** · **`CAUTION`** | `freshness = 0` + stale warning + `simulated_test_ground` safeguard |
-| `test_partial_missing_aq.json` | Partial AQ data (`pm10: null`) | `GROUND_WEST` / `09:00:00Z` | Conf **`90` (`HIGH`)** · Risk **`11` (`LOW`)** · **`GO`** | Safe `NULL` handling (`completeness: 20/30`); drops to `30 (LOW)` → **`CAUTION`** (`confidence_below_go_threshold`) when `simulateStale=true` |
+| `test_moderately_stale.json` | Moderately stale reading | `GROUND_EAST` / `08:30:00Z` | Conf **`70` (`MODERATE`)** · Risk **`11` (`LOW`)** · **`GO`** | Linear freshness decay (`60 < age ≤ 180` min); `78 (MODERATE)` at `08:30:00Z` |
+| `test_distant.json` | Distant model-based reading (`distanceKm: 3.2`) | `GROUND_CITY` / `09:00:00Z` | Conf **`100` (`HIGH`)** · Risk **`11` (`LOW`)** · **`GO`** | Ignores simulated `distanceKm` for `model_based` data; Python `round(76.5) = 76` |
+| `test_severely_stale.json` | Severely stale (`age > 360` min) + simulated ground | `GROUND_STALE` / `09:00:00Z` | Conf **`40` (`LOW` pre-fix)** · Risk **`11` (`LOW`)** · **`CAUTION`** | **`40` is now `MODERATE` on `b7bee0a`**; `CAUTION` still enforced by `simulated_test_ground` |
+| `test_partial_missing_aq.json` | Partial AQ data (`pm10: null`) | `GROUND_WEST` / `09:00:00Z` | Conf **`90` (`HIGH`)** · Risk **`11` (`LOW`)** · **`GO`** | Drops to `30 (LOW)` → **`CAUTION`** (`confidence_below_go_threshold`) when `simulateStale=true` |
 
-\* At its own `fetchedAt` (`2026-12-19T08:30:00Z`), age is `150` min → Confidence **`78` (`MODERATE`)**.
+\* The historical v2 offline run was captured prior to commit `3936279` (when score `40` was labeled `LOW`). On commit `b7bee0a`, score `40` is classified as **`MODERATE`** (`HIGH: 75–100`, `MODERATE: 40–74`, `LOW: 0–39`), and all **157** Lambda #2 unit tests pass.
 
-### Additional Key Findings from V2 Validation
+### Verification Summary (`b7bee0a`)
 - **`simulateStale = true` is non-destructive:** Shifts only `airQuality.timestamps.effective.validTime` backward by `360` minutes in memory (`weather.timestamps.*`, `airQuality.timestamps.original`, `analyzedAt`, `winterRisk`, and DynamoDB remain unchanged).
-- **`confidence == 40` permits `GO`:** On complete records from recognized sources (`completeness 30 + provenance 10 = 40`), even `freshness = 0` yields `40`, which is not `< MIN_CONFIDENCE_FOR_GO (40)`.
-- **Full documentation:** See [`winterwise_test_cases_v2/TEST_RESULTS.md`](winterwise_test_cases_v2/TEST_RESULTS.md) and [`WINTERWISE_TEST_DOCUMENTATION.md`](WINTERWISE_TEST_DOCUMENTATION.md).
+- **Confidence boundary tests (`39` / `40` / `41`):**
+  - `39` → `LOW` → `CAUTION` (`confidence_below_go_threshold`)
+  - `40` → `MODERATE` → `GO` (when Winter Risk is `LOW` and other deterministic checks pass)
+  - `41` → `MODERATE` → normal decision evaluation applies
+- **Full backend test suite:** `157/157` unit & integration tests passing.
 
 ---
 
-## Offline Validation vs. Pending Live AWS Testing
-
-| Area | Offline Validation Completed (`winterwise_test_cases_v2/`) | Live AWS Testing Still Pending |
-| --- | --- | --- |
-| **Data Store** | Strict read-only `ReadOnlyMockTable` (verified `query()` only, `0` write calls, record unchanged) | Direct query verification against live `WinterWiseData` items (confirm real `precipitationIntervalSeconds` & `GROUND_STALE` seeding) |
-| **Lambda #2 Handler** | Executed directly in Python with deterministic UTC clocks (`2026-12-19T09:00:00Z` / `08:30:00Z`) | End-to-end HTTP `POST` invocation through final Lambda Function URL |
-| **AI Explanation** | Deterministic fallback verified (`GEMINI_API_KEY` unset → `skipped_no_key`, `HTTP 200`) | Live Gemini output schema/length validation & real-time latency check via public endpoint |
-| **CORS & Security** | Verified Lambda emits zero `Access-Control-*` headers | Live browser `OPTIONS` preflight, `AllowOrigins`, and `Content-Type` header verification on Function URL |
-| **Frontend Integration** | Not yet run against live endpoint | Connecting React UI (`Dashboard`, `Activity Planner`, `AI Insights`, `Ask WinterWise`, `My Schedule`) to final Function URL & verifying Amplify production deployment |
-
----
-
-## Repository / Workspace Files
+## Repository Structure
 
 | Path | Description |
 | --- | --- |
-| `WINTERWISE_ARCHITECTURE.png` | High-resolution (`3200×1800`) AWS architecture diagram showing live vs. pending status |
+| `backend/ingest/` | AWS Lambda #1 (`IngestWinterData`) — Open-Meteo ingestion to DynamoDB |
+| `backend/analyze/` | AWS Lambda #2 (`AnalyzeActivity`) — normalizer, engines, Gemini client, fallback, and 157 unit tests |
+| `frontend/` | Frontend workspace placeholder (live Amplify build deploys from `feature/akchithbalaji-frontend`) |
+| `docs/` | Project documentation directory |
+| `WINTERWISE_ARCHITECTURE.png` | High-resolution (`3200×1800`) production AWS architecture diagram |
 | `WINTERWISE_ARCHITECTURE.mmd` | Editable Mermaid architecture diagram source |
-| `WINTERWISE_ARCHITECTURE.html` | Self-contained HTML/SVG version with component guide |
-| `WINTERWISE_TEST_DOCUMENTATION.md` | Full v2 dataset and validation documentation |
-| `winterwise_test_cases_v2/` | 5 v2 JSON fixtures, `README.md`, `TEST_RESULTS.md`, and `WINTERWISE_TEST_DOCUMENTATION.md` |
-| `winterwise_test_cases/` | Original v1 test fixtures (preserved unmodified) |
+| `WINTERWISE_ARCHITECTURE.html` | Self-contained HTML/SVG version with component reference guide |
+| `WINTERWISE_PROJECT_CONTEXT.md` | Project context and team module ownership |
 
-> **Source Code Repository:** `https://github.com/mogarash2508/winterwise-ai` (branch `feature/module-1-context`)
+> **Source Code Repository:** `https://github.com/mogarash2508/winterwise-ai` (`feature/module-1-context` backend · `feature/akchithbalaji-frontend` Amplify frontend)
