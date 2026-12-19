@@ -190,6 +190,11 @@ RISK_ACTIVITY_WEIGHTS: dict[str, dict[str, int]] = {
     "kids_play": {"aqi": 45, "temp": 25, "visibility": 10, "wind": 10, "precipitation": 10},
     "elderly_walk": {"aqi": 45, "temp": 25, "visibility": 10, "wind": 10, "precipitation": 10},
     "outdoor_work": {"aqi": 35, "temp": 25, "visibility": 15, "wind": 10, "precipitation": 15},
+    # Provisional frontend activity profiles (reusing existing baseline profiles):
+    "travelling": {"aqi": 30, "temp": 10, "visibility": 30, "wind": 20, "precipitation": 10},
+    "outdoor_sports": {"aqi": 45, "temp": 20, "visibility": 15, "wind": 10, "precipitation": 10},
+    "college_commute": {"aqi": 30, "temp": 10, "visibility": 30, "wind": 20, "precipitation": 10},
+    "outdoor_events": {"aqi": 35, "temp": 25, "visibility": 15, "wind": 10, "precipitation": 15},
 }
 
 # Piecewise linear risk breakpoints: tuple of (input_value, risk_score 0-100)
