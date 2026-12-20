@@ -1,0 +1,61 @@
+"""Deterministic scoring and decision engines for AnalyzeActivity."""
+
+from engine.confidence_engine import (
+    CONFIDENCE_SCOPE,
+    CompletenessComponent,
+    ConfidenceComponents,
+    ConfidenceConfig,
+    ConfidenceResult,
+    FreshnessComponent,
+    ProvenanceComponent,
+    calculate_completeness_component,
+    calculate_confidence,
+    calculate_freshness_score,
+    calculate_provenance_component,
+    classify_confidence_tier,
+)
+from engine.decision_orchestrator import (
+    FinalDecisionResult,
+    orchestrate_decision,
+)
+from engine.risk_engine import (
+    RiskComponent,
+    RiskConfig,
+    WinterRiskResult,
+    calculate_aqi_risk,
+    calculate_precipitation_rate_mm_h,
+    calculate_precipitation_risk,
+    calculate_temperature_risk,
+    calculate_visibility_risk,
+    calculate_wind_risk,
+    calculate_winter_risk,
+    classify_risk_level,
+)
+
+__all__ = [
+    "CONFIDENCE_SCOPE",
+    "CompletenessComponent",
+    "ConfidenceComponents",
+    "ConfidenceConfig",
+    "ConfidenceResult",
+    "FinalDecisionResult",
+    "FreshnessComponent",
+    "ProvenanceComponent",
+    "RiskComponent",
+    "RiskConfig",
+    "WinterRiskResult",
+    "calculate_aqi_risk",
+    "calculate_completeness_component",
+    "calculate_confidence",
+    "calculate_freshness_score",
+    "calculate_precipitation_rate_mm_h",
+    "calculate_precipitation_risk",
+    "calculate_provenance_component",
+    "calculate_temperature_risk",
+    "calculate_visibility_risk",
+    "calculate_wind_risk",
+    "calculate_winter_risk",
+    "classify_confidence_tier",
+    "classify_risk_level",
+    "orchestrate_decision",
+]

@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WinterWise AI × Clear Air Window — Live AWS Architecture (ap-south-1)</title>
+<style>
+  :root {
+    --bg: #050c1b;
+    --panel: #0b1830;
+    --panel-2: #0e203f;
+    --border: #193b63;
+    --cyan: #00d4ff;
+    --cyan-soft: #67e8f9;
+    --text: #e6f1ff;
+    --muted: #8ea9c9;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #0f2c52 0%, var(--bg) 60%);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  .diagram-frame {
+    width: 100%;
+    max-width: 1600px;
+    margin: 0 auto;
+    background: linear-gradient(180deg, #061024 0%, #050c1b 100%);
+    border-bottom: 1px solid var(--border);
+  }
+  svg#arch-svg { display: block; width: 100%; height: auto; }
+  .details { max-width: 1520px; margin: 0 auto; padding: 36px 40px 56px; }
+  .section-title {
+    font-size: 20px; font-weight: 700; letter-spacing: 0.4px;
+    color: var(--cyan-soft); margin-bottom: 16px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .section-title::before {
+    content: ""; width: 4px; height: 20px; border-radius: 2px;
+    background: var(--cyan); display: inline-block;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px; margin-bottom: 32px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 18px;
+  }
+  .card h3 {
+    font-size: 14px; color: #fff; margin-bottom: 6px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .card p { font-size: 13px; color: var(--muted); }
+  .card a { color: #67e8f9; text-decoration: none; }
+  .card a:hover { text-decoration: underline; }
+  .badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.4px;
+    padding: 2px 7px; border-radius: 999px; text-transform: uppercase; white-space: nowrap;
+  }
+  .badge-live { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.55); }
+  .mono { font-family: "Cascadia Code", Consolas, "Courier New", monospace; color: #bae6fd; font-size: 11.8px; word-break: break-all; }
+  .notice {
+    margin-top: 24px; padding: 12px 16px;
+    background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.4);
+    border-radius: 8px; font-size: 12.5px; color: #a7f3d0;
+  }
+</style>
+</head>
+<body>
+
+<div class="diagram-frame">
+<svg id="arch-svg" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WinterWise AI Live AWS Architecture Diagram">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#0d2240" stroke-width="0.8"/>
+    </pattern>
+    <radialGradient id="glowCyan" cx="50%" cy="0%" r="70%">
+      <stop offset="0%" stop-color="#00d4ff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#050c1b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="headerBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00d4ff"/>
+      <stop offset="50%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="ddbGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#102b5c"/>
+      <stop offset="100%" stop-color="#0a1c3d"/>
+    </linearGradient>
+    <linearGradient id="l2Grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e150d"/>
+      <stop offset="100%" stop-color="#101320"/>
+    </linearGradient>
+
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#22d3ee"/>
+    </marker>
+    <marker id="arrOrange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#ff9900"/>
+    </marker>
+    <marker id="arrPink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#e7157b"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrIndigo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#818cf8"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <marker id="arrAmp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#fb923c"/>
+    </marker>
+
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect width="1600" height="900" fill="#050c1b"/>
+  <rect width="1600" height="900" fill="url(#grid)"/>
+  <rect width="1600" height="360" fill="url(#glowCyan)"/>
+  <rect x="0" y="0" width="1600" height="4" fill="url(#headerBar)"/>
+
+  <!-- ================= HEADER ================= -->
+  <g transform="translate(36, 28)">
+    <rect x="0" y="4" width="46" height="46" rx="11" fill="#0b2447" stroke="#00d4ff" stroke-width="1.8"/>
+    <path d="M 23 14 L 23 40 M 12 20 L 34 34 M 34 20 L 12 34" stroke="#67e8f9" stroke-width="2.2" stroke-linecap="round"/>
+    <circle cx="23" cy="27" r="4.5" fill="#00d4ff"/>
+    <text x="62" y="25" fill="#ffffff" font-size="25" font-weight="800" letter-spacing="0.6">WINTERWISE AI <tspan fill="#00d4ff">×</tspan> CLEAR AIR WINDOW</text>
+    <text x="62" y="46" fill="#93b4d8" font-size="13" letter-spacing="0.3">Live AWS Serverless Architecture  ·  Region: ap-south-1  ·  Backend: b7bee0a  ·  Frontend: feature/akchithbalaji-frontend</text>
+  </g>
+
+  <!-- Status Pill Top Right -->
+  <g transform="translate(1154, 34)">
+    <rect x="0" y="0" width="412" height="34" rx="17" fill="#08241d" stroke="#10b981" stroke-width="1.5"/>
+    <circle cx="19" cy="17" r="5" fill="#10b981"/>
+    <text x="33" y="21.5" fill="#6ee7b7" font-size="11.2" font-weight="800" letter-spacing="0.5">PRODUCTION LIVE IN ap-south-1 · FULL STACK VERIFIED</text>
+  </g>
+
+  <!-- ================= GROUP 1: EXTERNAL DATA APIS ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="34" y="120" width="256" height="296" rx="14" fill="#07152a" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="7 4"/>
+    <rect x="52" y="108" width="166" height="22" rx="11" fill="#0c2a4a" stroke="#38bdf8" stroke-width="1.2"/>
+    <text x="135" y="123" text-anchor="middle" fill="#7dd3fc" font-size="10.5" font-weight="700" letter-spacing="0.8">EXTERNAL DATA APIS</text>
+
+    <!-- Open-Meteo Weather API -->
+    <g transform="translate(50, 148)">
+      <rect width="224" height="114" rx="10" fill="#0c2340" stroke="#38bdf8" stroke-width="1.6"/>
+      <rect x="14" y="14" width="38" height="38" rx="9" fill="#083056" stroke="#38bdf8" stroke-width="1.2"/>
+      <circle cx="29" cy="29" r="7" fill="#fbbf24"/>
+      <path d="M 23 41 C 19 41 19 34 24 34 C 25 29 33 29 35 34 C 40 34 40 41 36 41 Z" fill="#e0f2fe"/>
+      <text x="62" y="29" fill="#ffffff" font-size="13.5" font-weight="700">Open-Meteo</text>
+      <text x="62" y="46" fill="#7dd3fc" font-size="12" font-weight="600">Weather API</text>
+      <text x="14" y="72" fill="#94b8dc" font-size="10" font-family="Consolas, monospace">api.open-meteo.com/v1/forecast</text>
+      <text x="14" y="90" fill="#cbe5ff" font-size="10.5">temp · humidity · wind · WMO code</text>
+      <text x="14" y="104" fill="#cbe5ff" font-size="10.5">precipitation · interval · visibility</text>
+    </g>
+
+    <!-- Open-Meteo Air Quality API -->
+    <g transform="translate(50, 282)">
+      <rect width="224" height="114" rx="10" fill="#0c2340" stroke="#22d3ee" stroke-width="1.6"/>
+      <rect x="14" y="14" width="38" height="38" rx="9" fill="#083344" stroke="#22d3ee" stroke-width="1.2"/>
+      <path d="M 20 28 H 36 C 39 28 39 22 35 22" fill="none" stroke="#67e8f9" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M 20 35 H 41 C 44 35 44 41 40 41" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="24" cy="42" r="2" fill="#a5f3fc"/>
+      <circle cx="31" cy="42" r="1.8" fill="#67e8f9"/>
+      <text x="62" y="29" fill="#ffffff" font-size="13.5" font-weight="700">Open-Meteo</text>
+      <text x="62" y="46" fill="#67e8f9" font-size="12" font-weight="600">Air Quality API</text>
+      <text x="14" y="72" fill="#94b8dc" font-size="9.5" font-family="Consolas, monospace">air-quality-api.open-meteo.com</text>
+      <text x="14" y="90" fill="#cbe5ff" font-size="10.5">PM2.5 · PM10 (ug/m³) · US AQI</text>
+      <text x="14" y="104" fill="#93c5fd" font-size="10">Gridded model (not CPCB AQI)</text>
+    </g>
+  </g>
+
+  <!-- ================= GROUP 2: EXTERNAL AI SERVICE ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="34" y="464" width="256" height="288" rx="14" fill="#0d1030" stroke="#6366f1" stroke-width="1.6" stroke-dasharray="7 4"/>
+    <rect x="52" y="452" width="166" height="22" rx="11" fill="#1b1c50" stroke="#818cf8" stroke-width="1.2"/>
+    <text x="135" y="467" text-anchor="middle" fill="#c7d2fe" font-size="10.5" font-weight="700" letter-spacing="0.8">EXTERNAL AI SERVICE</text>
+
+    <g transform="translate(50, 496)">
+      <rect width="224" height="236" rx="10" fill="#18194a" stroke="#10b981" stroke-width="2"/>
+      <rect x="14" y="14" width="42" height="42" rx="10" fill="#252770" stroke="#a5b4fc" stroke-width="1.3"/>
+      <path d="M 35 20 C 36 29 41 34 50 35 C 41 36 36 41 35 50 C 34 41 29 36 20 35 C 29 34 34 29 35 20 Z" fill="#a5b4fc"/>
+      <text x="66" y="31" fill="#ffffff" font-size="14.5" font-weight="700">Google Gemini</text>
+      <text x="66" y="48" fill="#c7d2fe" font-size="12" font-weight="600">REST API (v1beta)</text>
+
+      <rect x="14" y="68" width="196" height="22" rx="5" fill="#101136" stroke="#4f46e5" stroke-width="0.9"/>
+      <text x="112" y="82.5" text-anchor="middle" fill="#c7d2fe" font-size="9.2" font-family="Consolas, monospace">generativelanguage.googleapis.com</text>
+
+      <text x="16" y="110" fill="#e0e7ff" font-size="11" font-weight="600">Explanation Only</text>
+      <text x="16" y="128" fill="#b4c0f8" font-size="10.5">• Generates plain-language summary</text>
+      <text x="16" y="144" fill="#b4c0f8" font-size="10.5">• Answers optional userQuestion</text>
+      <text x="16" y="160" fill="#b4c0f8" font-size="10.5">• Reads GEMINI_API_KEY from env</text>
+      <text x="16" y="176" fill="#93f5d4" font-size="10.5" font-weight="600">• canOverrideDecision: false</text>
+
+      <rect x="14" y="196" width="196" height="24" rx="12" fill="#082820" stroke="#10b981" stroke-width="1.2"/>
+      <circle cx="30" cy="208" r="3.5" fill="#34d399"/>
+      <text x="118" y="212" text-anchor="middle" fill="#6ee7b7" font-size="8.8" font-weight="800">LIVE · PRODUCTION INTEGRATED</text>
+    </g>
+  </g>
+
+  <!-- ================= GROUP 3: AWS CLOUD ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="330" y="108" width="920" height="674" rx="16" fill="#071529" stroke="#10b981" stroke-width="2" stroke-dasharray="10 5"/>
+    <rect x="352" y="94" width="322" height="26" rx="13" fill="#08241d" stroke="#10b981" stroke-width="1.5"/>
+    <path d="M 368 111 C 365 111 365 106 369 106 C 370 101 378 101 379 106 C 383 106 383 111 380 111 Z" fill="#34d399"/>
+    <text x="392" y="111.5" fill="#6ee7b7" font-size="11.3" font-weight="800" letter-spacing="0.7">AWS CLOUD  ·  ap-south-1  ·  LIVE</text>
+
+    <!-- 3A. Amazon EventBridge — WinterWise30MinIngest [LIVE] -->
+    <g transform="translate(362, 136)">
+      <rect width="318" height="96" rx="10" fill="#260f2e" stroke="#10b981" stroke-width="2"/>
+      <rect x="14" y="18" width="44" height="44" rx="9" fill="#e7157b"/>
+      <circle cx="36" cy="40" r="11" fill="none" stroke="#ffffff" stroke-width="2.2"/>
+      <path d="M 36 33 V 40 L 41 43" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="22" cy="26" r="2.6" fill="#fbcfe8"/>
+      <circle cx="50" cy="54" r="2.6" fill="#fbcfe8"/>
+      <text x="68" y="31" fill="#ffffff" font-size="13.5" font-weight="700">Amazon EventBridge</text>
+      <rect x="252" y="13" width="52" height="19" rx="9.5" fill="#082820" stroke="#10b981" stroke-width="1"/>
+      <circle cx="264" cy="22.5" r="3" fill="#34d399"/>
+      <text x="283" y="26" text-anchor="middle" fill="#6ee7b7" font-size="8.6" font-weight="800">LIVE</text>
+      <text x="68" y="51" fill="#f9a8d4" font-size="11.2" font-weight="700" font-family="Consolas, monospace">WinterWise30MinIngest</text>
+      <text x="68" y="71" fill="#e2e8f0" font-size="10.8">Schedule: <tspan fill="#6ee7b7" font-weight="700">Every 30 minutes</tspan></text>
+    </g>
+
+    <!-- 3B. AWS Lambda #1 — IngestWinterData [LIVE] -->
+    <g transform="translate(362, 266)">
+      <rect width="318" height="150" rx="10" fill="#24160a" stroke="#10b981" stroke-width="2"/>
+      <rect x="14" y="14" width="46" height="46" rx="9" fill="#ff9900"/>
+      <text x="37" y="48" text-anchor="middle" fill="#ffffff" font-size="31" font-weight="800" font-family="Georgia, serif">λ</text>
+      <text x="72" y="31" fill="#ffffff" font-size="14.5" font-weight="800">AWS Lambda #1</text>
+      <text x="72" y="49" fill="#fdba74" font-size="12.5" font-weight="700">IngestWinterData</text>
+      <rect x="252" y="13" width="52" height="19" rx="9.5" fill="#082820" stroke="#10b981" stroke-width="1"/>
+      <circle cx="264" cy="22.5" r="3" fill="#34d399"/>
+      <text x="283" y="26" text-anchor="middle" fill="#6ee7b7" font-size="8.6" font-weight="800">LIVE</text>
+      <text x="14" y="76" fill="#d6b899" font-size="9.8" font-family="Consolas, monospace">backend/ingest/lambda_function.py</text>
+      <text x="14" y="96" fill="#ffedd5" font-size="10.8">• Fetches Open-Meteo weather &amp; air quality (UTC)</text>
+      <text x="14" y="113" fill="#ffedd5" font-size="10.8">• Normalizes units, Decimal types &amp; timestamps</text>
+      <text x="14" y="130" fill="#ffedd5" font-size="10.8">• Writes ingestConfidenceScore (Python round())</text>
+    </g>
+
+    <!-- 3C. Amazon DynamoDB — WinterWiseData [LIVE] -->
+    <g transform="translate(744, 240)">
+      <rect width="286" height="246" rx="12" fill="url(#ddbGrad)" stroke="#10b981" stroke-width="2.4"/>
+      <rect x="14" y="14" width="46" height="46" rx="9" fill="#2563eb"/>
+      <ellipse cx="37" cy="26" rx="13" ry="5" fill="#bfdbfe"/>
+      <path d="M 24 26 V 47 C 24 50 50 50 50 47 V 26" fill="none" stroke="#dbeafe" stroke-width="2.2"/>
+      <path d="M 24 36 C 24 39 50 39 50 36" fill="none" stroke="#dbeafe" stroke-width="1.8"/>
+      <path d="M 39 29 L 33 39 H 38 L 35 47 L 43 36 H 38 Z" fill="#fde047"/>
+      <text x="72" y="31" fill="#ffffff" font-size="14" font-weight="800">Amazon DynamoDB</text>
+      <text x="72" y="49" fill="#93c5fd" font-size="12.5" font-weight="700">WinterWiseData</text>
+      <rect x="220" y="13" width="52" height="19" rx="9.5" fill="#082820" stroke="#10b981" stroke-width="1"/>
+      <circle cx="232" cy="22.5" r="3" fill="#34d399"/>
+      <text x="251" y="26" text-anchor="middle" fill="#6ee7b7" font-size="8.6" font-weight="800">LIVE</text>
+      <text x="14" y="76" fill="#bfdbfe" font-size="10.5" font-weight="600">Shared Data Store  ·  28 Attributes / Item</text>
+      <rect x="14" y="86" width="258" height="36" rx="6" fill="#081a38" stroke="#2563eb" stroke-width="1"/>
+      <text x="24" y="102" fill="#93c5fd" font-size="10" font-family="Consolas, monospace">PK: groundId (String)</text>
+      <text x="24" y="116" fill="#93c5fd" font-size="10" font-family="Consolas, monospace">SK: timestamp (ISO-8601 UTC = fetchedAt)</text>
+      <text x="14" y="142" fill="#cbd5e1" font-size="10" font-weight="700" letter-spacing="0.5">SUPPORTED GROUNDS:</text>
+      <rect x="14" y="150" width="124" height="24" rx="5" fill="#0b2f52" stroke="#38bdf8" stroke-width="1"/>
+      <text x="76" y="165.5" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700" font-family="Consolas, monospace">GROUND_EAST</text>
+      <rect x="148" y="150" width="124" height="24" rx="5" fill="#0b2f52" stroke="#38bdf8" stroke-width="1"/>
+      <text x="210" y="165.5" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700" font-family="Consolas, monospace">GROUND_WEST</text>
+      <rect x="14" y="180" width="124" height="24" rx="5" fill="#0b2f52" stroke="#38bdf8" stroke-width="1"/>
+      <text x="76" y="195.5" text-anchor="middle" fill="#e0f2fe" font-size="10" font-weight="700" font-family="Consolas, monospace">GROUND_CITY</text>
+      <rect x="148" y="180" width="124" height="24" rx="5" fill="#2a210c" stroke="#fbbf24" stroke-width="1"/>
+      <text x="210" y="195.5" text-anchor="middle" fill="#fde68a" font-size="9.5" font-weight="700" font-family="Consolas, monospace">GROUND_STALE*</text>
+      <rect x="14" y="213" width="258" height="21" rx="10" fill="#082820" stroke="#10b981" stroke-width="0.9"/>
+      <text x="143" y="227" text-anchor="middle" fill="#a7f3d0" font-size="8.8" font-weight="600">*Demo/test ground · Read-only Query/GetItem IAM</text>
+    </g>
+
+    <!-- 3D. AWS Lambda #2 — AnalyzeActivity [LIVE · b7bee0a] -->
+    <g transform="translate(362, 456)">
+      <rect width="352" height="302" rx="12" fill="url(#l2Grad)" stroke="#10b981" stroke-width="2.2"/>
+      <rect x="14" y="14" width="44" height="44" rx="9" fill="#ff9900"/>
+      <text x="36" y="47" text-anchor="middle" fill="#ffffff" font-size="30" font-weight="800" font-family="Georgia, serif">λ</text>
+      <text x="68" y="31" fill="#ffffff" font-size="14" font-weight="800">AWS Lambda #2 — AnalyzeActivity</text>
+      <text x="68" y="48" fill="#fdba74" font-size="10" font-family="Consolas, monospace">backend/analyze/ · b7bee0a</text>
+      <rect x="288" y="40" width="50" height="18" rx="9" fill="#082820" stroke="#10b981" stroke-width="1"/>
+      <circle cx="299" cy="49" r="2.8" fill="#34d399"/>
+      <text x="318" y="52.5" text-anchor="middle" fill="#6ee7b7" font-size="8.2" font-weight="800">LIVE</text>
+
+      <!-- Internal Module Grid (2 x 3) -->
+      <g transform="translate(14, 68)">
+        <rect x="0" y="0" width="156" height="44" rx="6" fill="#0d1e38" stroke="#1e4976" stroke-width="1.1"/>
+        <text x="10" y="18" fill="#67e8f9" font-size="10.2" font-weight="700">1. Request Validator</text>
+        <text x="10" y="34" fill="#9fb9d6" font-size="9.2">POST · groundId · activity</text>
+
+        <rect x="168" y="0" width="156" height="44" rx="6" fill="#0d1e38" stroke="#1e4976" stroke-width="1.1"/>
+        <text x="178" y="18" fill="#67e8f9" font-size="10.2" font-weight="700">2. Reading Normalizer</text>
+        <text x="178" y="34" fill="#9fb9d6" font-size="9.2">model_based · vis m → km</text>
+
+        <rect x="0" y="52" width="156" height="44" rx="6" fill="#0d1e38" stroke="#06b6d4" stroke-width="1.1"/>
+        <text x="10" y="70" fill="#67e8f9" font-size="10.2" font-weight="700">3. simulateStale</text>
+        <text x="10" y="86" fill="#9fb9d6" font-size="9.2">In-memory −360m AQ only</text>
+
+        <rect x="168" y="52" width="156" height="44" rx="6" fill="#0d1e38" stroke="#10b981" stroke-width="1.2"/>
+        <text x="178" y="70" fill="#6ee7b7" font-size="10.2" font-weight="700">4. Confidence Engine</text>
+        <text x="178" y="86" fill="#a7f3d0" font-size="8.6" font-weight="600">HIGH 75+ · MOD 40–74 · LOW 0–39</text>
+
+        <rect x="0" y="104" width="156" height="44" rx="6" fill="#0d1e38" stroke="#10b981" stroke-width="1.1"/>
+        <text x="10" y="122" fill="#67e8f9" font-size="10.2" font-weight="700">5. Winter Risk Engine</text>
+        <text x="10" y="138" fill="#a7f3d0" font-size="8.9">0–100 · 13 activity profiles</text>
+
+        <rect x="168" y="104" width="156" height="44" rx="6" fill="#0c2b3d" stroke="#22d3ee" stroke-width="1.3"/>
+        <text x="178" y="122" fill="#ffffff" font-size="10.2" font-weight="700">6. Decision Orchestrator</text>
+        <text x="178" y="138" fill="#7dd3fc" font-size="8.4" font-weight="700">MIN_GO=40 · GO|CAUT.|DELAY|INS.</text>
+      </g>
+
+      <rect x="14" y="226" width="324" height="23" rx="6" fill="#171940" stroke="#818cf8" stroke-width="1"/>
+      <text x="176" y="241" text-anchor="middle" fill="#c7d2fe" font-size="9.5" font-weight="700">Gemini Client + Deterministic Python Fallback (HTTP 200)</text>
+
+      <rect x="14" y="255" width="324" height="35" rx="6" fill="#07221c" stroke="#10b981" stroke-width="1.1"/>
+      <path d="M 28 263 L 36 266 V 273 C 36 278 32 281 28 283 C 24 281 20 278 20 273 V 266 Z" fill="#10b981"/>
+      <text x="44" y="269.5" fill="#6ee7b7" font-size="9.4" font-weight="700" font-family="Consolas, monospace">IAM: WinterWiseAnalyzeLambdaRole [LIVE]</text>
+      <text x="44" y="282.5" fill="#a7f3d0" font-size="8.7">Read-only Query / GetItem on WinterWiseData  ·  CloudWatch Logs</text>
+    </g>
+
+    <!-- 3E. AWS Lambda Function URL [LIVE] -->
+    <g transform="translate(766, 556)">
+      <rect width="298" height="164" rx="10" fill="#082a3b" stroke="#10b981" stroke-width="2.2"/>
+      <rect x="14" y="14" width="42" height="42" rx="9" fill="#0891b2"/>
+      <circle cx="35" cy="35" r="11.5" fill="none" stroke="#ecfeff" stroke-width="2"/>
+      <ellipse cx="35" cy="35" rx="5.2" ry="11.5" fill="none" stroke="#ecfeff" stroke-width="1.5"/>
+      <line x1="23.5" y1="35" x2="46.5" y2="35" stroke="#ecfeff" stroke-width="1.5"/>
+      <text x="66" y="30" fill="#ffffff" font-size="13.5" font-weight="800">Lambda Function URL</text>
+      <text x="66" y="47" fill="#67e8f9" font-size="10.8" font-weight="600">POST / · Sole CORS Owner</text>
+      <rect x="234" y="13" width="50" height="18" rx="9" fill="#082820" stroke="#10b981" stroke-width="1"/>
+      <circle cx="245" cy="22" r="2.8" fill="#34d399"/>
+      <text x="264" y="25.5" text-anchor="middle" fill="#6ee7b7" font-size="8.2" font-weight="800">LIVE</text>
+
+      <rect x="12" y="68" width="274" height="32" rx="6" fill="#051a26" stroke="#06b6d4" stroke-width="0.9"/>
+      <text x="149" y="81.5" text-anchor="middle" fill="#a5f3fc" font-size="7.9" font-family="Consolas, monospace">w444z7mxvdorokzszayyeadxom0cmbwf</text>
+      <text x="149" y="93.5" text-anchor="middle" fill="#67e8f9" font-size="8" font-family="Consolas, monospace">.lambda-url.ap-south-1.on.aws</text>
+
+      <text x="14" y="116" fill="#6ee7b7" font-size="9.4" font-weight="700">CORS ALLOW-LIST (VERIFIED):</text>
+      <text x="14" y="132" fill="#dbeafe" font-size="9.1" font-family="Consolas, monospace">• http://localhost:5173</text>
+      <text x="14" y="147" fill="#dbeafe" font-size="9.1" font-family="Consolas, monospace">• https://winterwise-ai.amplify.app</text>
+    </g>
+
+    <!-- 3F. AWS Amplify Hosting [LIVE] -->
+    <g transform="translate(1066, 272)">
+      <rect width="166" height="162" rx="10" fill="#291712" stroke="#10b981" stroke-width="2.2"/>
+      <rect x="61" y="12" width="44" height="44" rx="9" fill="#ea580c"/>
+      <path d="M 71 45 L 81 24 L 86 33 L 80 45 Z M 84 22 L 96 45 H 89 L 81 29 Z" fill="#ffffff"/>
+      <rect x="112" y="10" width="46" height="17" rx="8.5" fill="#082820" stroke="#10b981" stroke-width="1"/>
+      <circle cx="122" cy="18.5" r="2.6" fill="#34d399"/>
+      <text x="139" y="21.5" text-anchor="middle" fill="#6ee7b7" font-size="7.6" font-weight="800">LIVE</text>
+      <text x="83" y="75" text-anchor="middle" fill="#ffffff" font-size="13.5" font-weight="800">AWS Amplify</text>
+      <text x="83" y="92" text-anchor="middle" fill="#fdba74" font-size="10.2" font-weight="600">Production Hosting</text>
+      <rect x="8" y="102" width="150" height="20" rx="5" fill="#180d09" stroke="#f97316" stroke-width="0.8"/>
+      <text x="83" y="115" text-anchor="middle" fill="#fed7aa" font-size="8" font-family="Consolas, monospace">winterwise-ai.amplify.app</text>
+      <text x="83" y="135" text-anchor="middle" fill="#a7f3d0" font-size="7.6" font-family="Consolas, monospace">feature/akchithbalaji-</text>
+      <text x="83" y="146" text-anchor="middle" fill="#a7f3d0" font-size="7.6" font-family="Consolas, monospace">frontend</text>
+    </g>
+  </g>
+
+  <!-- ================= GROUP 4: REACT FRONTEND [LIVE] ================= -->
+  <g filter="url(#cardShadow)">
+    <rect x="1290" y="240" width="276" height="492" rx="14" fill="#071a2b" stroke="#10b981" stroke-width="2.2"/>
+    <rect x="1310" y="228" width="186" height="22" rx="11" fill="#08241d" stroke="#10b981" stroke-width="1.3"/>
+    <text x="1403" y="243" text-anchor="middle" fill="#6ee7b7" font-size="10" font-weight="800" letter-spacing="0.7">USER BROWSER · LIVE UI</text>
+
+    <g transform="translate(1306, 266)">
+      <rect width="46" height="46" rx="10" fill="#0c2f45" stroke="#61dafb" stroke-width="1.3"/>
+      <circle cx="23" cy="23" r="4" fill="#61dafb"/>
+      <ellipse cx="23" cy="23" rx="15" ry="6" fill="none" stroke="#61dafb" stroke-width="1.4"/>
+      <ellipse cx="23" cy="23" rx="15" ry="6" fill="none" stroke="#61dafb" stroke-width="1.4" transform="rotate(60 23 23)"/>
+      <ellipse cx="23" cy="23" rx="15" ry="6" fill="none" stroke="#61dafb" stroke-width="1.4" transform="rotate(120 23 23)"/>
+      <text x="58" y="22" fill="#ffffff" font-size="15.5" font-weight="800">React Frontend</text>
+      <text x="58" y="40" fill="#7dd3fc" font-size="11" font-weight="600">React · Vite · Tailwind CSS</text>
+    </g>
+
+    <text x="1308" y="344" fill="#94b8dc" font-size="10" font-weight="700" letter-spacing="0.6">APPLICATION VIEWS:</text>
+    <g transform="translate(1308, 354)">
+      <rect x="0" y="0" width="240" height="36" rx="7" fill="#0c2740" stroke="#1e5c84" stroke-width="1.1"/>
+      <text x="14" y="22.5" fill="#e0f2fe" font-size="12" font-weight="600">Dashboard</text>
+      <rect x="0" y="44" width="240" height="36" rx="7" fill="#0c2740" stroke="#1e5c84" stroke-width="1.1"/>
+      <text x="14" y="66.5" fill="#e0f2fe" font-size="12" font-weight="600">Activity Planner (6 Activities)</text>
+      <rect x="0" y="88" width="240" height="36" rx="7" fill="#0c2740" stroke="#1e5c84" stroke-width="1.1"/>
+      <text x="14" y="110.5" fill="#e0f2fe" font-size="12" font-weight="600">AI Insights</text>
+      <rect x="0" y="132" width="240" height="36" rx="7" fill="#0c2740" stroke="#1e5c84" stroke-width="1.1"/>
+      <text x="14" y="154.5" fill="#e0f2fe" font-size="12" font-weight="600">Ask WinterWise</text>
+      <rect x="0" y="176" width="240" height="36" rx="7" fill="#0c2740" stroke="#1e5c84" stroke-width="1.1"/>
+      <text x="14" y="198.5" fill="#e0f2fe" font-size="12" font-weight="600">My Schedule</text>
+    </g>
+
+    <rect x="1308" y="582" width="240" height="130" rx="8" fill="#08241d" stroke="#10b981" stroke-width="1.1"/>
+    <text x="1320" y="602" fill="#6ee7b7" font-size="9.8" font-weight="700" letter-spacing="0.4">6 FRONTEND ACTIVITIES:</text>
+    <text x="1320" y="619" fill="#d1fae5" font-size="9.2" font-family="Consolas, monospace">walking · cycling · travelling</text>
+    <text x="1320" y="634" fill="#d1fae5" font-size="9.2" font-family="Consolas, monospace">outdoor_sports · college_commute</text>
+    <text x="1320" y="649" fill="#d1fae5" font-size="9.2" font-family="Consolas, monospace">outdoor_events</text>
+    <line x1="1320" y1="659" x2="1536" y2="659" stroke="#065f46" stroke-width="1"/>
+    <text x="1320" y="675" fill="#dbeafe" font-size="10">Displays: US AQI, Confidence,</text>
+    <text x="1320" y="690" fill="#dbeafe" font-size="10">Winter Risk, Decision &amp; AI Tips</text>
+    <text x="1320" y="704" fill="#6ee7b7" font-size="8.6" font-weight="800">● LIVE · winterwise-ai.amplify.app</text>
+  </g>
+
+  <!-- ================= ARROWS (ZERO CROSSINGS) ================= -->
+  <path d="M 274 205 H 316 V 314 H 360" fill="none" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arrCyan)"/>
+  <rect x="295" y="246" width="42" height="18" rx="4" fill="#061428" stroke="#38bdf8" stroke-width="0.9"/>
+  <text x="316" y="258.5" text-anchor="middle" fill="#7dd3fc" font-size="9" font-weight="700">GET</text>
+
+  <path d="M 274 344 H 360" fill="none" stroke="#22d3ee" stroke-width="2.2" marker-end="url(#arrCyan)"/>
+  <rect x="295" y="319" width="42" height="18" rx="4" fill="#061428" stroke="#22d3ee" stroke-width="0.9"/>
+  <text x="316" y="331.5" text-anchor="middle" fill="#67e8f9" font-size="9" font-weight="700">GET</text>
+
+  <path d="M 521 232 V 264" fill="none" stroke="#e7157b" stroke-width="2.4" marker-end="url(#arrPink)"/>
+  <rect x="531" y="239" width="88" height="18" rx="4" fill="#260f2e" stroke="#e7157b" stroke-width="0.9"/>
+  <text x="575" y="251.5" text-anchor="middle" fill="#f9a8d4" font-size="8.8" font-weight="700">Every 30 min</text>
+
+  <path d="M 680 341 H 742" fill="none" stroke="#ff9900" stroke-width="2.5" marker-end="url(#arrOrange)"/>
+  <rect x="683" y="314" width="56" height="20" rx="4" fill="#24160a" stroke="#ff9900" stroke-width="0.9"/>
+  <text x="711" y="327.5" text-anchor="middle" fill="#fdba74" font-size="9" font-weight="700">PutItem</text>
+
+  <path d="M 887 486 V 512 H 716" fill="none" stroke="#60a5fa" stroke-width="2.5" marker-end="url(#arrBlue)"/>
+  <rect x="742" y="501" width="144" height="22" rx="4" fill="#0d254f" stroke="#60a5fa" stroke-width="0.9"/>
+  <text x="814" y="515.5" text-anchor="middle" fill="#bfdbfe" font-size="9" font-weight="700">Read-Only Query / GetItem</text>
+
+  <path d="M 360 612 H 276" fill="none" stroke="#818cf8" stroke-width="2.4" marker-start="url(#arrIndigo)" marker-end="url(#arrIndigo)"/>
+  <rect x="284" y="582" width="68" height="22" rx="4" fill="#171940" stroke="#818cf8" stroke-width="0.9"/>
+  <text x="318" y="596.5" text-anchor="middle" fill="#c7d2fe" font-size="8.8" font-weight="700">POST / JSON</text>
+  <rect x="282" y="620" width="72" height="17" rx="4" fill="#061024" stroke="#4f46e5" stroke-width="0.7"/>
+  <text x="318" y="631.5" text-anchor="middle" fill="#a5b4fc" font-size="8.2" font-weight="600">Fallback if err</text>
+
+  <path d="M 716 634 H 764" fill="none" stroke="#22d3ee" stroke-width="2.5" marker-start="url(#arrCyan)" marker-end="url(#arrCyan)"/>
+  <rect x="718" y="606" width="44" height="19" rx="4" fill="#083344" stroke="#22d3ee" stroke-width="0.9"/>
+  <text x="740" y="618.5" text-anchor="middle" fill="#a5f3fc" font-size="8.4" font-weight="700">Invoke</text>
+
+  <!-- Live API connection -->
+  <path d="M 1066 634 H 1288" fill="none" stroke="#34d399" stroke-width="2.6" marker-start="url(#arrEmerald)" marker-end="url(#arrEmerald)"/>
+  <rect x="1102" y="605" width="144" height="22" rx="4" fill="#082820" stroke="#10b981" stroke-width="1"/>
+  <text x="1174" y="619.5" text-anchor="middle" fill="#6ee7b7" font-size="9" font-weight="800">LIVE: HTTPS POST / JSON</text>
+  <rect x="1114" y="641" width="120" height="17" rx="4" fill="#061024" stroke="#059669" stroke-width="0.8"/>
+  <text x="1174" y="652.5" text-anchor="middle" fill="#a7f3d0" font-size="8.2" font-weight="700">CORS Verified</text>
+
+  <!-- Live Amplify hosting -->
+  <path d="M 1234 353 H 1288" fill="none" stroke="#fb923c" stroke-width="2.5" marker-end="url(#arrAmp)"/>
+  <rect x="1238" y="326" width="46" height="18" rx="4" fill="#24140d" stroke="#fb923c" stroke-width="0.8"/>
+  <text x="1261" y="338" text-anchor="middle" fill="#fdba74" font-size="8.6" font-weight="700">Hosts</text>
+  <rect x="1239" y="361" width="44" height="16" rx="4" fill="#082820" stroke="#10b981" stroke-width="0.8"/>
+  <text x="1261" y="372" text-anchor="middle" fill="#6ee7b7" font-size="7.8" font-weight="800">LIVE</text>
+
+  <!-- ================= BOTTOM LEGEND BAR ================= -->
+  <g transform="translate(34, 806)">
+    <rect width="1532" height="62" rx="10" fill="#09172d" stroke="#193b63" stroke-width="1.2"/>
+
+    <rect x="20" y="21" width="18" height="18" rx="4" fill="#082820" stroke="#10b981" stroke-width="2"/>
+    <text x="46" y="34" fill="#a7f3d0" font-size="11.5" font-weight="700">LIVE in ap-south-1</text>
+
+    <rect x="190" y="21" width="18" height="18" rx="4" fill="#0c2340" stroke="#38bdf8" stroke-width="1.6"/>
+    <text x="216" y="34" fill="#cbd5e1" font-size="11.5">External APIs</text>
+
+    <rect x="330" y="21" width="18" height="18" rx="4" fill="#24160a" stroke="#ff9900" stroke-width="1.6"/>
+    <text x="356" y="34" fill="#cbd5e1" font-size="11.5">AWS Lambda</text>
+
+    <rect x="470" y="21" width="18" height="18" rx="4" fill="#102b5c" stroke="#3b82f6" stroke-width="1.6"/>
+    <text x="496" y="34" fill="#cbd5e1" font-size="11.5">DynamoDB</text>
+
+    <rect x="598" y="21" width="18" height="18" rx="4" fill="#260f2e" stroke="#e7157b" stroke-width="1.6"/>
+    <text x="624" y="34" fill="#cbd5e1" font-size="11.5">EventBridge</text>
+
+    <rect x="730" y="21" width="18" height="18" rx="4" fill="#18194a" stroke="#818cf8" stroke-width="1.6"/>
+    <text x="756" y="34" fill="#cbd5e1" font-size="11.5">Gemini AI</text>
+
+    <rect x="850" y="21" width="18" height="18" rx="4" fill="#082a3b" stroke="#06b6d4" stroke-width="1.6"/>
+    <text x="876" y="34" fill="#cbd5e1" font-size="11.5">Function URL + CORS</text>
+
+    <rect x="1038" y="21" width="18" height="18" rx="4" fill="#291712" stroke="#f97316" stroke-width="1.6"/>
+    <text x="1064" y="34" fill="#cbd5e1" font-size="11.5">AWS Amplify</text>
+
+    <text x="1512" y="34" text-anchor="end" fill="#6ee7b7" font-size="10.8" font-weight="700">WinterWise AI · Production Live Architecture (b7bee0a)</text>
+  </g>
+</svg>
+</div>
+
+<!-- ================= COMPONENT REFERENCE GUIDE ================= -->
+<div class="details">
+  <h2 class="section-title">Production Component Reference (ap-south-1)</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>1. Production Frontend (AWS Amplify) <span class="badge badge-live">Live</span></h3>
+      <p>Hosted at <a href="https://winterwise-ai.amplify.app">https://winterwise-ai.amplify.app</a> from branch <span class="mono">feature/akchithbalaji-frontend</span>. React + Vite + Tailwind CSS UI with Dashboard, Activity Planner (6 activities), AI Insights, Ask WinterWise, and My Schedule.</p>
+    </div>
+    <div class="card">
+      <h3>2. Lambda Function URL &amp; CORS <span class="badge badge-live">Live</span></h3>
+      <p><span class="mono">https://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws</span><br/>Sole owner of CORS &amp; <span class="mono">OPTIONS</span> preflight. Permits <strong>exactly</strong> <span class="mono">http://localhost:5173</span> and <span class="mono">https://winterwise-ai.amplify.app</span>.</p>
+    </div>
+    <div class="card">
+      <h3>3. Lambda #2 — AnalyzeActivity <span class="badge badge-live">Live · b7bee0a</span></h3>
+      <p>Confidence tiers: <strong>HIGH (75–100)</strong>, <strong>MODERATE (40–74)</strong>, <strong>LOW (0–39)</strong>; <span class="mono">MIN_CONFIDENCE_FOR_GO = 40</span>. <strong>13 activity profiles</strong> including all 6 frontend activities (<span class="mono">walking</span>, <span class="mono">cycling</span>, <span class="mono">travelling</span>, <span class="mono">outdoor_sports</span>, <span class="mono">college_commute</span>, <span class="mono">outdoor_events</span>). In-memory <span class="mono">simulateStale</span> (−360 min AQ).</p>
+    </div>
+    <div class="card">
+      <h3>4. IAM Role — WinterWiseAnalyzeLambdaRole <span class="badge badge-live">Live</span></h3>
+      <p>Least-privilege execution role for <span class="mono">AnalyzeActivity</span> with <strong>CloudWatch Logs</strong> and read-only <strong><span class="mono">Query</span> / <span class="mono">GetItem</span></strong> access to <span class="mono">WinterWiseData</span>.</p>
+    </div>
+    <div class="card">
+      <h3>5. EventBridge — WinterWise30MinIngest <span class="badge badge-live">Live</span></h3>
+      <p>Triggers <span class="mono">IngestWinterData</span> every <strong>30 minutes</strong> in <span class="mono">ap-south-1</span>.</p>
+    </div>
+    <div class="card">
+      <h3>6. Lambda #1 — IngestWinterData <span class="badge badge-live">Live</span></h3>
+      <p>Fetches Open-Meteo Weather &amp; Air Quality APIs in UTC, normalizes units &amp; <span class="mono">Decimal</span> values, and writes 28-attribute items to <span class="mono">WinterWiseData</span>.</p>
+    </div>
+    <div class="card">
+      <h3>7. DynamoDB — WinterWiseData <span class="badge badge-live">Live</span></h3>
+      <p>Shared store keyed by <span class="mono">(groundId, timestamp)</span> supporting <span class="mono">GROUND_EAST</span>, <span class="mono">GROUND_WEST</span>, <span class="mono">GROUND_CITY</span>, and demo record <span class="mono">GROUND_STALE</span>.</p>
+    </div>
+    <div class="card">
+      <h3>8. Google Gemini API (v1beta REST) <span class="badge badge-live">Live</span></h3>
+      <p>Explanation-only AI integration (<span class="mono">canOverrideDecision: false</span>) with deterministic Python fallback on error or missing key.</p>
+    </div>
+  </div>
+
+  <div class="notice">
+    <strong>Production Status:</strong> All backend ingestion, DynamoDB, IAM, Lambda #2 (<span class="mono">b7bee0a</span>), Gemini AI, Function URL + CORS, and AWS Amplify production frontend components are <strong>LIVE</strong> in <span class="mono">ap-south-1</span>.
+  </div>
+</div>
+
+</body>
+</html>

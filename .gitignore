@@ -1,5 +1,10 @@
 .env
-.env.local
+.env.*
+!.env.example
+!*/.env.example
+*.pem
+*.key
+.aws/
 node_modules/
 __pycache__/
 *.pyc

@@ -1,0 +1,82 @@
+%% WinterWise AI x Clear Air Window — Production AWS Architecture Diagram
+%% AWS Region: ap-south-1 | Backend Baseline: b7bee0a | Frontend Branch: feature/akchithbalaji-frontend
+%% Status: ALL CORE, API, CORS, AND HOSTING COMPONENTS LIVE
+
+flowchart LR
+    %% ===== Styling (Dark-Blue & Cyan Technical Theme) =====
+    classDef externalApi fill:#0c2340,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe
+    classDef externalAi fill:#1b1b4b,stroke:#10b981,stroke-width:2px,color:#e0e7ff
+    classDef awsSchedule fill:#2e1036,stroke:#10b981,stroke-width:2px,color:#fce7f3
+    classDef awsLambda fill:#2b1b0e,stroke:#10b981,stroke-width:2px,color:#fff7ed
+    classDef awsDb fill:#0d254f,stroke:#10b981,stroke-width:2.5px,color:#dbeafe
+    classDef awsIam fill:#0c2438,stroke:#34d399,stroke-width:1.5px,color:#d1fae5
+    classDef awsEndpoint fill:#083344,stroke:#10b981,stroke-width:2px,color:#cffafe
+    classDef awsHosting fill:#2a1715,stroke:#10b981,stroke-width:2px,color:#ffedd5
+    classDef frontend fill:#0b2b3c,stroke:#10b981,stroke-width:2px,color:#ecfeff
+    classDef innerMod fill:#0a192f,stroke:#1e4976,stroke-width:1px,color:#bae6fd
+
+    %% ===== External Data APIs =====
+    subgraph EXT_DATA["External Data APIs (Open-Meteo)"]
+        WX["Open-Meteo Weather API\n(api.open-meteo.com/v1/forecast)\ntemp, humidity, wind, code, precip, interval, visibility"]:::externalApi
+        AQ["Open-Meteo Air Quality API\n(air-quality-api.open-meteo.com/v1/air-quality)\npm2_5, pm10, us_aqi"]:::externalApi
+    end
+
+    %% ===== External AI Service =====
+    subgraph EXT_AI["External AI Service"]
+        GEMINI["Google Gemini REST API (v1beta)\n[LIVE] Explanation Only · Fallback Supported\n(canOverrideDecision: false)"]:::externalAi
+    end
+
+    %% ===== AWS Cloud =====
+    subgraph AWS["AWS Cloud — Region: ap-south-1 [LIVE]"]
+        EB["Amazon EventBridge\nRule: WinterWise30MinIngest\nSchedule: Every 30 minutes\n[LIVE]"]:::awsSchedule
+
+        L1["AWS Lambda #1 — IngestWinterData\n[LIVE] (backend/ingest/lambda_function.py)\n• Fetches weather & AQ (UTC)\n• Normalizes units & Decimal types\n• Computes ingestConfidenceScore\n• Seeds GROUND_STALE if seed_stale=true"]:::awsLambda
+
+        DDB[("Amazon DynamoDB — WinterWiseData\n[LIVE] PK: groundId (S) | SK: timestamp (S)\nGrounds: GROUND_EAST · GROUND_WEST\nGROUND_CITY · GROUND_STALE (demo)")]:::awsDb
+
+        subgraph L2["AWS Lambda #2 — AnalyzeActivity [LIVE · b7bee0a] (backend/analyze/)"]
+            direction TB
+            M1["1. Request Validator\n(POST · groundId · activity · simulateStale)"]:::innerMod
+            M2["2. Reading Normalizer\n(gridded-model → model_based · vis m → km)"]:::innerMod
+            M3["3. Stale Simulator\n(in-memory −360 min AQ only)"]:::innerMod
+            M4["4. Confidence Engine\n(HIGH 75-100 · MOD 40-74 · LOW 0-39)"]:::innerMod
+            M5["5. Winter Risk Engine\n(0–100 · 13 activity profiles · orig reading)"]:::innerMod
+            M6["6. Decision Orchestrator\n(MIN_CONF_FOR_GO=40 · GO|CAUTION|DELAY|INSUFF.)"]:::innerMod
+            M7["7. Gemini Client + Deterministic Fallback\n(canOverrideDecision: false)"]:::innerMod
+            IAM["IAM Role: WinterWiseAnalyzeLambdaRole\n[LIVE] Read-Only Query/GetItem on WinterWiseData\n+ Amazon CloudWatch Logs"]:::awsIam
+            M1 --> M2 --> M3
+            M3 --> M4
+            M2 --> M5
+            M4 --> M6
+            M5 --> M6
+            M6 --> M7
+            M7 --- IAM
+        end
+
+        FURL["AWS Lambda Function URL [LIVE]\nhttps://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws\nPOST / (JSON) · Sole CORS & OPTIONS Owner\nCORS: http://localhost:5173 | https://winterwise-ai.amplify.app"]:::awsEndpoint
+
+        AMP["AWS Amplify Hosting [LIVE]\nhttps://winterwise-ai.amplify.app\nBranch: feature/akchithbalaji-frontend"]:::awsHosting
+    end
+
+    %% ===== Client / Browser =====
+    subgraph CLIENT["User Browser — React Frontend [LIVE]"]
+        FE["React + Vite + Tailwind CSS\n• Dashboard · Activity Planner (6 activities)\n• AI Insights · Ask WinterWise · My Schedule\nActivities: walking, cycling, travelling,\noutdoor_sports, college_commute, outdoor_events"]:::frontend
+    end
+
+    %% ===== Data Flows =====
+    WX -->|"HTTPS GET (JSON)"| L1
+    AQ -->|"HTTPS GET (JSON)"| L1
+    EB -->|"WinterWise30MinIngest (Every 30 min)"| L1
+    L1 -->|"PutItem (28 attrs, Decimal)"| DDB
+    DDB -->|"Read-Only Query / GetItem\n(WinterWiseAnalyzeLambdaRole)"| M2
+    M7 <-->|"HTTPS POST (x-goog-api-key)\nFallback on error / missing key"| GEMINI
+    L2 <-->|"Invoke / JSON Response\n(No CORS headers from Lambda)"| FURL
+    FURL <-->|"HTTPS POST / JSON [LIVE]\n(CORS Verified)"| FE
+    AMP -->|"Serves Production UI [LIVE]"| FE
+
+    %% Styling container frames
+    style EXT_DATA fill:#061224,stroke:#0284c7,stroke-width:1.5px,color:#7dd3fc
+    style EXT_AI fill:#0d0e29,stroke:#6366f1,stroke-width:1.5px,color:#a5b4fc
+    style AWS fill:#08162b,stroke:#10b981,stroke-width:2px,stroke-dasharray:8 4,color:#6ee7b7
+    style L2 fill:#1a120a,stroke:#10b981,stroke-width:2px,color:#fdba74
+    style CLIENT fill:#061826,stroke:#10b981,stroke-width:1.8px,color:#6ee7b7
