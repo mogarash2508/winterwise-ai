@@ -23,6 +23,18 @@ def _get_positive_int_env(name: str, default: int) -> int:
     return value if value > 0 else default
 
 
+def _get_non_negative_int_env(name: str, default: int) -> int:
+    """Read a non-negative integer environment variable, falling back to default."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
 def _get_positive_float_env(name: str, default: float) -> float:
     """Read a positive finite float environment variable, falling back to default."""
     import math
@@ -438,6 +450,20 @@ GEMINI_TIMEOUT_SECONDS: float = _get_positive_float_env("GEMINI_TIMEOUT_SECONDS"
 GEMINI_MAX_OUTPUT_TOKENS: int = _get_positive_int_env("GEMINI_MAX_OUTPUT_TOKENS", 512)
 GEMINI_MAX_RESPONSE_BYTES: int = _get_positive_int_env("GEMINI_MAX_RESPONSE_BYTES", 65536)
 
+# Bounded retry & total-budget settings (fit cleanly inside 25 s Lambda timeout)
+GEMINI_MAX_RETRIES: int = _get_non_negative_int_env("GEMINI_MAX_RETRIES", 2)
+GEMINI_TOTAL_BUDGET_SECONDS: float = _get_positive_float_env(
+    "GEMINI_TOTAL_BUDGET_SECONDS", 18.0
+)
+GEMINI_BACKOFF_BASE_SECONDS: float = _get_positive_float_env(
+    "GEMINI_BACKOFF_BASE_SECONDS", 0.5
+)
+GEMINI_BACKOFF_MAX_SECONDS: float = _get_positive_float_env(
+    "GEMINI_BACKOFF_MAX_SECONDS", 4.0
+)
+GEMINI_LAMBDA_SAFETY_MARGIN_SECONDS: float = 3.0
+GEMINI_RETRYABLE_HTTP_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+
 # Strict Python post-validation limits for Gemini structured JSON output
 GEMINI_SUMMARY_MAX_LEN: int = 280
 GEMINI_ACTIVITY_IMPACT_MAX_LEN: int = 400
@@ -472,6 +498,10 @@ def validate_gemini_config(
     timeout_seconds: float = GEMINI_TIMEOUT_SECONDS,
     max_output_tokens: int = GEMINI_MAX_OUTPUT_TOKENS,
     max_response_bytes: int = GEMINI_MAX_RESPONSE_BYTES,
+    max_retries: int = GEMINI_MAX_RETRIES,
+    total_budget_seconds: float = GEMINI_TOTAL_BUDGET_SECONDS,
+    backoff_base_seconds: float = GEMINI_BACKOFF_BASE_SECONDS,
+    backoff_max_seconds: float = GEMINI_BACKOFF_MAX_SECONDS,
 ) -> None:
     """Validate Gemini REST configuration parameters."""
     validate_gemini_model_name(model)
@@ -484,6 +514,24 @@ def validate_gemini_config(
     _require_int(max_response_bytes, "GEMINI_MAX_RESPONSE_BYTES")
     if not (1024 <= max_response_bytes <= 1_048_576):
         raise ValueError("GEMINI_MAX_RESPONSE_BYTES must be between 1024 and 1048576.")
+    _require_int(max_retries, "GEMINI_MAX_RETRIES")
+    if not (0 <= max_retries <= 2):
+        raise ValueError("GEMINI_MAX_RETRIES must be between 0 and 2.")
+    budget_dec = _require_finite_decimal(
+        total_budget_seconds, "GEMINI_TOTAL_BUDGET_SECONDS"
+    )
+    if budget_dec <= Decimal("0") or budget_dec > Decimal("60"):
+        raise ValueError("GEMINI_TOTAL_BUDGET_SECONDS must be between 0 and 60.")
+    base_dec = _require_finite_decimal(
+        backoff_base_seconds, "GEMINI_BACKOFF_BASE_SECONDS"
+    )
+    max_dec = _require_finite_decimal(
+        backoff_max_seconds, "GEMINI_BACKOFF_MAX_SECONDS"
+    )
+    if base_dec <= Decimal("0") or max_dec < base_dec:
+        raise ValueError(
+            "GEMINI_BACKOFF_MAX_SECONDS must be >= positive GEMINI_BACKOFF_BASE_SECONDS."
+        )
 
 
 validate_gemini_config()

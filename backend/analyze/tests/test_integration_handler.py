@@ -151,6 +151,8 @@ class TestIntegrationHandler(unittest.TestCase):
         self.assertEqual(set(body.keys()), expected_top)
         self.assertIn("winterRisk", body["scores"])
         self.assertIn("confidence", body["scores"])
+        self.assertIs(body["scores"]["winterRisk"]["provisional"], True)
+        self.assertIs(body["scores"]["confidence"]["provisional"], True)
         self.assertIn("original", body["weather"]["timestamps"])
         self.assertIn("effective", body["weather"]["timestamps"])
         self.assertIn("original", body["airQuality"]["timestamps"])
@@ -417,6 +419,33 @@ class TestIntegrationHandler(unittest.TestCase):
         )
         self.assertEqual(bad_method["statusCode"], 405)
         self._assert_no_cors_headers(bad_method)
+
+    def test_raw_us_aqi_preserved_and_provisional_metadata_present(self) -> None:
+        repo = _FakeRepo(
+            {
+                "GROUND_EAST": _make_raw_item(
+                    "GROUND_EAST",
+                    aqi=Decimal("93"),
+                    aqiScale="us_aqi",
+                    pm25=Decimal("34.7"),
+                    pm10=Decimal("36.9"),
+                )
+            }
+        )
+        event = _make_event({"groundId": "GROUND_EAST", "activity": "walking"})
+        with patch.dict(os.environ, {}, clear=True):
+            resp = handle_analyze_request(event, repository=repo, clock=lambda: FIXED_NOW)
+        self.assertEqual(resp["statusCode"], 200)
+        body = json.loads(resp["body"])
+        self._assert_contract_keys(body)
+        self.assertEqual(body["airQuality"]["aqi"]["value"], 93)
+        self.assertEqual(body["airQuality"]["aqi"]["standard"], "us_aqi")
+        self.assertIs(body["airQuality"]["aqi"]["isCpcbNationalAqi"], False)
+        self.assertEqual(body["airQuality"]["pollutants"]["pm25UgM3"], 34.7)
+        self.assertEqual(body["airQuality"]["pollutants"]["pm10UgM3"], 36.9)
+        self.assertEqual(body["airQuality"]["pollutants"]["unit"], "ug/m3")
+        self.assertIs(body["scores"]["winterRisk"]["provisional"], True)
+        self.assertIs(body["scores"]["confidence"]["provisional"], True)
 
 
 if __name__ == "__main__":

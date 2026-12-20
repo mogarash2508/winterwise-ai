@@ -516,6 +516,7 @@ class TestTimestampsSnapshotsAndResults(unittest.TestCase):
 
     def test_every_tier_boundary(self) -> None:
         self.assertEqual(classify_confidence_tier(100), "HIGH")
+        self.assertEqual(classify_confidence_tier(76), "HIGH")
         self.assertEqual(classify_confidence_tier(75), "HIGH")
         self.assertEqual(classify_confidence_tier(74), "MODERATE")
         self.assertEqual(classify_confidence_tier(41), "MODERATE")

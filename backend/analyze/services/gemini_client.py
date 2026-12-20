@@ -20,11 +20,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
+import logging
+import math
 import os
+import random
 import re
 import socket
 import ssl
+import time
 from typing import Any
 import urllib.error
 import urllib.request
@@ -36,6 +42,24 @@ from normalizers.reading_normalizer import NormalizedReading
 
 
 GEMINI_PROVIDER = "google_gemini"
+_LOGGER = logging.getLogger(__name__)
+_MIN_ATTEMPT_BUDGET_SECONDS = 1.0
+_MAX_ERROR_BODY_READ_BYTES = 4096
+_MAX_PROVIDER_ERROR_DETAIL_LEN = 200
+_MAX_PROVIDER_REQUEST_ID_LEN = 96
+_REQUEST_ID_HEADERS: tuple[str, ...] = (
+    "x-goog-request-id",
+    "x-request-id",
+    "x-cloud-trace-context",
+    "traceparent",
+)
+_SAFE_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:/-]+$")
+_REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"AIza[0-9A-Za-z_\-]{10,}"), "[REDACTED]"),
+    (re.compile(r"(?i)(bearer\s+)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)([?&]key=)[^&\s\"']+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(x-goog-api-key\s*[:=]\s*)\S+"), r"\1[REDACTED]"),
+)
 _ALLOWED_DECISIONS: frozenset[str] = frozenset(
     {"GO", "CAUTION", "DELAY", "INSUFFICIENT_DATA"}
 )
@@ -162,6 +186,10 @@ class GeminiResult:
     error_code: str | None = None
     error_message: str | None = None
     http_status: int | None = None
+    attempt_count: int = 1
+    total_duration_ms: int | None = None
+    provider_request_id: str | None = None
+    provider_error_detail: str | None = None
     can_override_decision: bool = False
     fallback_used: bool = False
 
@@ -186,6 +214,16 @@ class GeminiResult:
             base["errorCode"] = self.error_code
         if self.error_message is not None:
             base["errorMessage"] = self.error_message
+        if self.http_status is not None:
+            base["httpStatus"] = self.http_status
+        if self.attempt_count is not None:
+            base["attempts"] = self.attempt_count
+        if self.total_duration_ms is not None:
+            base["totalDurationMs"] = self.total_duration_ms
+        if self.provider_request_id is not None:
+            base["providerRequestId"] = self.provider_request_id
+        if self.provider_error_detail is not None:
+            base["providerErrorDetail"] = self.provider_error_detail
         return base
 
 
@@ -526,9 +564,165 @@ def _read_bounded_response(response: Any, max_bytes: int) -> bytes | None:
 
 
 def _sanitize_key_if_present(text: str, api_key: str) -> str:
-    if api_key and api_key in text:
-        return text.replace(api_key, "[REDACTED]")
-    return text
+    sanitized = text.replace(api_key, "[REDACTED]") if api_key and api_key in text else text
+    for pattern, repl in _REDACT_PATTERNS:
+        sanitized = pattern.sub(repl, sanitized)
+    return sanitized
+
+
+def _get_header_value(headers: Any, target_name: str) -> str | None:
+    """Safely look up an HTTP header case-insensitively across mapping types."""
+    if headers is None:
+        return None
+    target_lower = target_name.lower()
+    if hasattr(headers, "items"):
+        try:
+            for key, value in headers.items():
+                if isinstance(key, str) and key.lower() == target_lower and isinstance(value, str):
+                    stripped = value.strip()
+                    return stripped if stripped else None
+        except Exception:
+            return None
+    if hasattr(headers, "get"):
+        try:
+            val = headers.get(target_name)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+        except Exception:
+            return None
+    return None
+
+
+def _extract_provider_request_id(headers: Any, api_key: str) -> str | None:
+    """Extract a sanitized provider request/trace ID from response headers."""
+    for name in _REQUEST_ID_HEADERS:
+        raw = _get_header_value(headers, name)
+        if not raw:
+            continue
+        if api_key and api_key in raw:
+            continue
+        candidate = raw[:_MAX_PROVIDER_REQUEST_ID_LEN]
+        if _SAFE_REQUEST_ID_PATTERN.fullmatch(candidate):
+            return candidate
+    return None
+
+
+def _parse_retry_after_seconds(headers: Any) -> float | None:
+    """Parse HTTP Retry-After header (delay-seconds or HTTP-date) into non-negative seconds."""
+    raw = _get_header_value(headers, "Retry-After")
+    if not raw:
+        return None
+    try:
+        delay = float(raw)
+    except ValueError:
+        delay = None
+    if delay is not None:
+        if not math.isfinite(delay):
+            return None
+        return max(0.0, delay)
+    try:
+        retry_dt = parsedate_to_datetime(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if retry_dt.tzinfo is None or retry_dt.utcoffset() is None:
+        retry_dt = retry_dt.replace(tzinfo=timezone.utc)
+    delta = (retry_dt.astimezone(timezone.utc) - datetime.now(timezone.utc)).total_seconds()
+    return max(0.0, delta)
+
+
+def _extract_sanitized_provider_error(
+    exc: urllib.error.HTTPError,
+    api_key: str,
+) -> str | None:
+    """Read a bounded slice of an HTTPError body and return a sanitized summary."""
+    raw_bytes: bytes = b""
+    try:
+        if getattr(exc, "fp", None) is not None:
+            chunk = exc.read(_MAX_ERROR_BODY_READ_BYTES)
+            if isinstance(chunk, (bytes, bytearray)):
+                raw_bytes = bytes(chunk)
+    except Exception:
+        raw_bytes = b""
+
+    detail: str | None = None
+    if raw_bytes:
+        try:
+            decoded = raw_bytes.decode("utf-8", errors="replace").strip()
+            parsed = json.loads(decoded)
+            if isinstance(parsed, dict):
+                err_obj = parsed.get("error")
+                if isinstance(err_obj, dict):
+                    err_status = err_obj.get("status")
+                    err_msg = err_obj.get("message")
+                    parts = [
+                        p.strip()
+                        for p in (err_status, err_msg)
+                        if isinstance(p, str) and p.strip()
+                    ]
+                    if parts:
+                        detail = ": ".join(parts)
+        except (ValueError, TypeError):
+            detail = None
+
+    if not detail and isinstance(getattr(exc, "reason", None), str) and exc.reason.strip():
+        detail = exc.reason.strip()
+
+    if not detail:
+        return None
+
+    cleaned = " ".join(_sanitize_key_if_present(detail, api_key).split())
+    if len(cleaned) > _MAX_PROVIDER_ERROR_DETAIL_LEN:
+        cleaned = cleaned[: _MAX_PROVIDER_ERROR_DETAIL_LEN - 3].rstrip() + "..."
+    return cleaned
+
+
+def _log_safe_diagnostic(
+    *,
+    event: str,
+    model: str,
+    status: str,
+    http_status: int | None,
+    error_code: str | None,
+    attempts: int,
+    total_duration_ms: int | None,
+    provider_request_id: str | None = None,
+    provider_error_detail: str | None = None,
+    next_retry_delay_seconds: float | None = None,
+) -> None:
+    """Emit a single safe structured log record without keys, headers, or prompts."""
+    record: dict[str, Any] = {
+        "event": event,
+        "model": model,
+        "status": status,
+        "httpStatus": http_status,
+        "errorCode": error_code,
+        "attempts": attempts,
+        "totalDurationMs": total_duration_ms,
+    }
+    if provider_request_id is not None:
+        record["providerRequestId"] = provider_request_id
+    if provider_error_detail is not None:
+        record["providerErrorDetail"] = provider_error_detail
+    if next_retry_delay_seconds is not None:
+        record["nextRetryDelaySeconds"] = round(next_retry_delay_seconds, 3)
+    _LOGGER.warning(json.dumps(record, ensure_ascii=True))
+
+
+def _elapsed_ms(start_mono: float, now_mono: float) -> int:
+    return max(0, int(round((now_mono - start_mono) * 1000)))
+
+
+def _compute_backoff_delay(
+    retry_index: int,
+    *,
+    base_seconds: float,
+    max_seconds: float,
+    jitter_fn: Callable[[float], float] | None,
+) -> float:
+    exp_delay = min(max_seconds, base_seconds * (2 ** retry_index))
+    max_jitter = exp_delay * 0.25
+    jitter = jitter_fn(max_jitter) if jitter_fn is not None else random.uniform(0.0, max_jitter)
+    return max(0.0, min(max_seconds, exp_delay + max(0.0, min(max_jitter, jitter))))
 
 
 def _read_api_key_from_env() -> str | None:
@@ -551,9 +745,17 @@ def generate_gemini_explanation(
     timeout_seconds: float | None = None,
     max_output_tokens: int | None = None,
     max_response_bytes: int | None = None,
+    max_retries: int | None = None,
+    total_budget_seconds: float | None = None,
+    backoff_base_seconds: float | None = None,
+    backoff_max_seconds: float | None = None,
+    remaining_budget_seconds: float | None = None,
     http_opener: Callable[..., Any] | None = None,
+    sleeper: Callable[[float], None] | None = None,
+    monotonic_clock: Callable[[], float] | None = None,
+    jitter_fn: Callable[[float], float] | None = None,
 ) -> GeminiResult:
-    """Call Gemini REST API to explain deterministic WinterWise outputs.
+    """Call Gemini REST API with bounded retries to explain deterministic outputs.
 
     Never raises for provider/network/schema failures — returns a typed
     ``GeminiResult`` with ``fallback_used=False`` so Module 2.8 can decide
@@ -573,6 +775,29 @@ def generate_gemini_explanation(
         if max_response_bytes is None
         else max_response_bytes
     )
+    resolved_max_retries = (
+        config.GEMINI_MAX_RETRIES if max_retries is None else max_retries
+    )
+    resolved_backoff_base = (
+        config.GEMINI_BACKOFF_BASE_SECONDS
+        if backoff_base_seconds is None
+        else backoff_base_seconds
+    )
+    resolved_backoff_max = (
+        config.GEMINI_BACKOFF_MAX_SECONDS
+        if backoff_max_seconds is None
+        else backoff_max_seconds
+    )
+    configured_budget = (
+        config.GEMINI_TOTAL_BUDGET_SECONDS
+        if total_budget_seconds is None
+        else total_budget_seconds
+    )
+    effective_budget = (
+        configured_budget
+        if remaining_budget_seconds is None
+        else min(configured_budget, remaining_budget_seconds)
+    )
 
     try:
         config.validate_gemini_config(
@@ -580,6 +805,10 @@ def generate_gemini_explanation(
             timeout_seconds=resolved_timeout,
             max_output_tokens=resolved_max_tokens,
             max_response_bytes=resolved_max_bytes,
+            max_retries=resolved_max_retries,
+            total_budget_seconds=configured_budget,
+            backoff_base_seconds=resolved_backoff_base,
+            backoff_max_seconds=resolved_backoff_max,
         )
         endpoint_url = build_gemini_endpoint_url(resolved_model)
     except ValueError:
@@ -603,6 +832,25 @@ def generate_gemini_explanation(
             model=resolved_model,
             error_code="MISSING_API_KEY",
             error_message="GEMINI_API_KEY is not configured.",
+        )
+
+    if effective_budget < _MIN_ATTEMPT_BUDGET_SECONDS:
+        _log_safe_diagnostic(
+            event="gemini_budget_exhausted",
+            model=resolved_model,
+            status="timeout",
+            http_status=None,
+            error_code="TIME_BUDGET_EXHAUSTED",
+            attempts=0,
+            total_duration_ms=0,
+        )
+        return GeminiResult(
+            status="timeout",
+            model=resolved_model,
+            error_code="TIME_BUDGET_EXHAUSTED",
+            error_message="Insufficient execution time remaining for Gemini API request.",
+            attempt_count=0,
+            total_duration_ms=0,
         )
 
     try:
@@ -637,49 +885,165 @@ def generate_gemini_explanation(
         method="POST",
     )
     opener = http_opener or urllib.request.urlopen
+    sleep_fn = sleeper or time.sleep
+    mono_fn = monotonic_clock or time.monotonic
 
-    try:
-        with opener(request, timeout=resolved_timeout) as response:
-            raw_bytes = _read_bounded_response(response, resolved_max_bytes)
-    except urllib.error.HTTPError as exc:
-        status_code = exc.code if isinstance(exc.code, int) else None
-        return GeminiResult(
-            status="http_error",
-            model=resolved_model,
-            error_code=f"HTTP_{status_code}" if status_code is not None else "HTTP_ERROR",
-            error_message=_sanitize_key_if_present(
-                "Gemini API returned an HTTP error.", api_key
-            ),
-            http_status=status_code,
-        )
-    except Exception as exc:
-        if _is_timeout_error(exc):
+    start_mono = mono_fn()
+    max_attempts = resolved_max_retries + 1
+    raw_bytes: bytes | None = None
+    provider_request_id: str | None = None
+
+    for attempt in range(1, max_attempts + 1):
+        elapsed = max(0.0, mono_fn() - start_mono)
+        remaining = effective_budget - elapsed
+        if remaining < _MIN_ATTEMPT_BUDGET_SECONDS:
+            duration_ms = _elapsed_ms(start_mono, mono_fn())
+            _log_safe_diagnostic(
+                event="gemini_budget_exhausted",
+                model=resolved_model,
+                status="timeout",
+                http_status=None,
+                error_code="TIME_BUDGET_EXHAUSTED",
+                attempts=attempt - 1,
+                total_duration_ms=duration_ms,
+            )
             return GeminiResult(
                 status="timeout",
                 model=resolved_model,
-                error_code="TIMEOUT",
-                error_message="Gemini API request timed out.",
+                error_code="TIME_BUDGET_EXHAUSTED",
+                error_message="Gemini retry stopped due to execution time budget.",
+                attempt_count=attempt - 1,
+                total_duration_ms=duration_ms,
             )
-        if _is_tls_error(exc):
-            return GeminiResult(
-                status="tls_error",
+
+        attempt_timeout = min(resolved_timeout, remaining)
+
+        try:
+            with opener(request, timeout=attempt_timeout) as response:
+                provider_request_id = _extract_provider_request_id(
+                    getattr(response, "headers", None), api_key
+                )
+                raw_bytes = _read_bounded_response(response, resolved_max_bytes)
+            break
+        except urllib.error.HTTPError as exc:
+            try:
+                status_code = exc.code if isinstance(exc.code, int) else None
+                err_headers = getattr(exc, "headers", None)
+                provider_request_id = _extract_provider_request_id(err_headers, api_key)
+                provider_error_detail = _extract_sanitized_provider_error(exc, api_key)
+                has_retry_after_header = _get_header_value(err_headers, "Retry-After") is not None
+                retry_after = _parse_retry_after_seconds(err_headers)
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+
+            error_code = f"HTTP_{status_code}" if status_code is not None else "HTTP_ERROR"
+            is_retryable = status_code in config.GEMINI_RETRYABLE_HTTP_STATUSES
+            can_retry = is_retryable and attempt < max_attempts
+            delay_seconds: float | None = None
+
+            if can_retry:
+                remaining_after = effective_budget - max(0.0, mono_fn() - start_mono)
+                # For 429 with an explicit unparseable Retry-After header, do not guess.
+                if status_code == 429 and has_retry_after_header and retry_after is None:
+                    can_retry = False
+                else:
+                    backoff = _compute_backoff_delay(
+                        attempt - 1,
+                        base_seconds=resolved_backoff_base,
+                        max_seconds=resolved_backoff_max,
+                        jitter_fn=jitter_fn,
+                    )
+                    delay_seconds = max(backoff, retry_after) if retry_after is not None else backoff
+                    if delay_seconds + _MIN_ATTEMPT_BUDGET_SECONDS > remaining_after:
+                        can_retry = False
+
+            duration_ms = _elapsed_ms(start_mono, mono_fn())
+            if can_retry and delay_seconds is not None:
+                _log_safe_diagnostic(
+                    event="gemini_retry_scheduled",
+                    model=resolved_model,
+                    status="http_error",
+                    http_status=status_code,
+                    error_code=error_code,
+                    attempts=attempt,
+                    total_duration_ms=duration_ms,
+                    provider_request_id=provider_request_id,
+                    provider_error_detail=provider_error_detail,
+                    next_retry_delay_seconds=delay_seconds,
+                )
+                sleep_fn(delay_seconds)
+                continue
+
+            _log_safe_diagnostic(
+                event="gemini_request_failed",
                 model=resolved_model,
-                error_code="TLS_ERROR",
-                error_message="Gemini API TLS connection failed.",
+                status="http_error",
+                http_status=status_code,
+                error_code=error_code,
+                attempts=attempt,
+                total_duration_ms=duration_ms,
+                provider_request_id=provider_request_id,
+                provider_error_detail=provider_error_detail,
             )
-        if isinstance(exc, (urllib.error.URLError, OSError)):
             return GeminiResult(
-                status="network_error",
+                status="http_error",
                 model=resolved_model,
-                error_code="NETWORK_ERROR",
-                error_message="Gemini API network request failed.",
+                error_code=error_code,
+                error_message="Gemini API returned an HTTP error.",
+                http_status=status_code,
+                attempt_count=attempt,
+                total_duration_ms=duration_ms,
+                provider_request_id=provider_request_id,
+                provider_error_detail=provider_error_detail,
             )
-        return GeminiResult(
-            status="network_error",
-            model=resolved_model,
-            error_code="REQUEST_ERROR",
-            error_message="Gemini API request failed unexpectedly.",
-        )
+        except Exception as exc:
+            duration_ms = _elapsed_ms(start_mono, mono_fn())
+            if _is_timeout_error(exc):
+                res_status, res_code, res_msg = (
+                    "timeout",
+                    "TIMEOUT",
+                    "Gemini API request timed out.",
+                )
+            elif _is_tls_error(exc):
+                res_status, res_code, res_msg = (
+                    "tls_error",
+                    "TLS_ERROR",
+                    "Gemini API TLS connection failed.",
+                )
+            elif isinstance(exc, (urllib.error.URLError, OSError)):
+                res_status, res_code, res_msg = (
+                    "network_error",
+                    "NETWORK_ERROR",
+                    "Gemini API network request failed.",
+                )
+            else:
+                res_status, res_code, res_msg = (
+                    "network_error",
+                    "REQUEST_ERROR",
+                    "Gemini API request failed unexpectedly.",
+                )
+            _log_safe_diagnostic(
+                event="gemini_request_failed",
+                model=resolved_model,
+                status=res_status,
+                http_status=None,
+                error_code=res_code,
+                attempts=attempt,
+                total_duration_ms=duration_ms,
+            )
+            return GeminiResult(
+                status=res_status,
+                model=resolved_model,
+                error_code=res_code,
+                error_message=res_msg,
+                attempt_count=attempt,
+                total_duration_ms=duration_ms,
+            )
+
+    total_duration_ms = _elapsed_ms(start_mono, mono_fn())
 
     if raw_bytes is None:
         return GeminiResult(
@@ -687,6 +1051,9 @@ def generate_gemini_explanation(
             model=resolved_model,
             error_code="RESPONSE_TOO_LARGE",
             error_message="Gemini API response exceeded maximum allowed size.",
+            attempt_count=attempt,
+            total_duration_ms=total_duration_ms,
+            provider_request_id=provider_request_id,
         )
 
     try:
@@ -697,6 +1064,9 @@ def generate_gemini_explanation(
             model=resolved_model,
             error_code="INVALID_ENVELOPE_JSON",
             error_message="Gemini API returned invalid JSON.",
+            attempt_count=attempt,
+            total_duration_ms=total_duration_ms,
+            provider_request_id=provider_request_id,
         )
 
     if not isinstance(envelope, dict):
@@ -705,11 +1075,22 @@ def generate_gemini_explanation(
             model=resolved_model,
             error_code="INVALID_ENVELOPE_SCHEMA",
             error_message="Gemini API response envelope must be a JSON object.",
+            attempt_count=attempt,
+            total_duration_ms=total_duration_ms,
+            provider_request_id=provider_request_id,
         )
 
     candidate_text, extract_error = _extract_candidate_text(envelope, resolved_model)
     if extract_error is not None:
-        return extract_error
+        return GeminiResult(
+            status=extract_error.status,
+            model=extract_error.model,
+            error_code=extract_error.error_code,
+            error_message=extract_error.error_message,
+            attempt_count=attempt,
+            total_duration_ms=total_duration_ms,
+            provider_request_id=provider_request_id,
+        )
 
     assert candidate_text is not None
     try:
@@ -723,6 +1104,9 @@ def generate_gemini_explanation(
             model=resolved_model,
             error_code="INVALID_CONTENT_JSON",
             error_message="Gemini generated text was not valid JSON.",
+            attempt_count=attempt,
+            total_duration_ms=total_duration_ms,
+            provider_request_id=provider_request_id,
         )
     except ValueError as exc:
         return GeminiResult(
@@ -730,12 +1114,18 @@ def generate_gemini_explanation(
             model=resolved_model,
             error_code="INVALID_CONTENT_SCHEMA",
             error_message=_sanitize_key_if_present(str(exc), api_key),
+            attempt_count=attempt,
+            total_duration_ms=total_duration_ms,
+            provider_request_id=provider_request_id,
         )
 
     return GeminiResult(
         status="ok",
         model=resolved_model,
         content=parsed_content,
+        attempt_count=attempt,
+        total_duration_ms=total_duration_ms,
+        provider_request_id=provider_request_id,
         can_override_decision=False,
         fallback_used=False,
     )

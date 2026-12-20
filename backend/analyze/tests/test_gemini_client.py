@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from email.message import Message
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import socket
@@ -26,6 +28,7 @@ from services import (  # noqa: E402
     build_gemini_context,
     build_gemini_endpoint_url,
     generate_gemini_explanation,
+    resolve_ai_response,
 )
 
 
@@ -121,6 +124,44 @@ class _RecordingOpener:
             raise self.exc
         assert self.response_bytes is not None
         return _FakeHTTPResponse(self.response_bytes)
+
+
+class _SequenceOpener:
+    """Replay a deterministic sequence of responses or exceptions."""
+
+    def __init__(self, outcomes: list[bytes | Exception], headers: dict[str, str] | None = None) -> None:
+        self._outcomes = list(outcomes)
+        self._headers = headers or {}
+        self.calls: list[tuple] = []
+
+    def __call__(self, request, timeout=None):
+        self.calls.append((request, timeout))
+        outcome = self._outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        resp = _FakeHTTPResponse(outcome)
+        resp.headers = self._headers  # type: ignore[attr-defined]
+        return resp
+
+
+def _make_http_error(
+    code: int,
+    *,
+    body: str | None = None,
+    headers: dict[str, str] | None = None,
+    reason: str = "Service Error",
+) -> urllib.error.HTTPError:
+    msg = Message()
+    for k, v in (headers or {}).items():
+        msg[k] = v
+    raw = (body or json.dumps({"error": {"status": "UNAVAILABLE", "message": reason}})).encode("utf-8")
+    return urllib.error.HTTPError(
+        url="https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        code=code,
+        msg=reason,
+        hdrs=msg,
+        fp=io.BytesIO(raw),
+    )
 
 
 class TestGeminiClient(unittest.TestCase):
@@ -281,6 +322,7 @@ class TestGeminiClient(unittest.TestCase):
                         activity="running",
                         deterministic_decision="GO",
                         http_opener=opener,
+                        sleeper=lambda _: None,
                     )
                 self.assertEqual(res.status, "http_error")
                 self.assertEqual(res.http_status, code)
@@ -307,6 +349,7 @@ class TestGeminiClient(unittest.TestCase):
                         activity="running",
                         deterministic_decision="GO",
                         http_opener=opener,
+                        sleeper=lambda _: None,
                     )
                 self.assertEqual(res.status, expected_status)
                 self.assertFalse(res.fallback_used)
@@ -365,6 +408,7 @@ class TestGeminiClient(unittest.TestCase):
                         activity="running",
                         deterministic_decision="GO",
                         http_opener=opener,
+                        sleeper=lambda _: None,
                     )
                 self.assertEqual(res.status, expected_status)
                 self.assertFalse(res.fallback_used)
@@ -389,6 +433,7 @@ class TestGeminiClient(unittest.TestCase):
                         activity="running",
                         deterministic_decision="GO",
                         http_opener=opener,
+                        sleeper=lambda _: None,
                     )
                 self.assertEqual(res.status, expected)
 
@@ -468,6 +513,246 @@ class TestGeminiClient(unittest.TestCase):
         self.assertEqual(confidence.to_dict(), conf_before)
         self.assertEqual(risk.to_dict(), risk_before)
         self.assertEqual(reading.to_dict(), reading_before)
+
+    def test_503_first_attempt_then_retry_succeeds(self) -> None:
+        reading, confidence, risk = _sample_inputs()
+        sleeps: list[float] = []
+        opener = _SequenceOpener(
+            [
+                _make_http_error(
+                    503,
+                    headers={"x-goog-request-id": "req-503-a"},
+                    reason="Model overloaded",
+                ),
+                _envelope_bytes(json.dumps(_valid_ai_payload("Retry succeeded."))),
+            ],
+            headers={"x-goog-request-id": "req-ok-b"},
+        )
+        with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+            res = generate_gemini_explanation(
+                reading=reading,
+                confidence_result=confidence,
+                risk_result=risk,
+                activity="running",
+                deterministic_decision="GO",
+                user_question="Can I run?",
+                http_opener=opener,
+                sleeper=sleeps.append,
+                jitter_fn=lambda max_j: 0.1 if max_j >= 0.1 else 0.0,
+            )
+        self.assertEqual(res.status, "ok")
+        self.assertEqual(res.attempt_count, 2)
+        self.assertEqual(len(opener.calls), 2)
+        self.assertEqual(len(sleeps), 1)
+        self.assertGreater(sleeps[0], 0.0)
+        self.assertFalse(res.can_override_decision)
+        self.assertFalse(res.fallback_used)
+        self.assertEqual(res.provider_request_id, "req-ok-b")
+        d = res.to_dict()
+        for key in ("summary", "activityImpact", "precautions", "timingAdvice", "explanation", "answer"):
+            self.assertIn(key, d)
+        self.assertEqual(d["answer"], "Retry succeeded.")
+
+    def test_all_three_503_attempts_trigger_deterministic_fallback(self) -> None:
+        reading, confidence, risk = _sample_inputs()
+        conf_before = confidence.to_dict()
+        risk_before = risk.to_dict()
+        sleeps: list[float] = []
+        err_body = json.dumps(
+            {
+                "error": {
+                    "status": "UNAVAILABLE",
+                    "message": f"Overloaded; leak check {FAKE_API_KEY} AIzaSyTestFakeKey123456789",
+                }
+            }
+        )
+        opener = _SequenceOpener(
+            [
+                _make_http_error(503, body=err_body, headers={"x-goog-request-id": "req-1"}),
+                _make_http_error(503, body=err_body, headers={"x-goog-request-id": "req-2"}),
+                _make_http_error(503, body=err_body, headers={"x-goog-request-id": "req-3"}),
+            ]
+        )
+        with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+            with self.assertLogs("services.gemini_client", level=logging.WARNING) as cm:
+                gem_res = generate_gemini_explanation(
+                    reading=reading,
+                    confidence_result=confidence,
+                    risk_result=risk,
+                    activity="running",
+                    deterministic_decision="CAUTION",
+                    user_question="PRIVATE_USER_PROMPT_TOKEN",
+                    http_opener=opener,
+                    sleeper=sleeps.append,
+                    jitter_fn=lambda _: 0.0,
+                )
+        self.assertEqual(gem_res.status, "http_error")
+        self.assertEqual(gem_res.http_status, 503)
+        self.assertEqual(gem_res.attempt_count, 3)
+        self.assertEqual(len(opener.calls), 3)
+        self.assertEqual(len(sleeps), 2)
+        self.assertEqual(gem_res.provider_request_id, "req-3")
+        self.assertIsNotNone(gem_res.provider_error_detail)
+        self.assertIn("UNAVAILABLE", gem_res.provider_error_detail)  # type: ignore[arg-type]
+        self.assertNotIn(FAKE_API_KEY, gem_res.provider_error_detail)  # type: ignore[arg-type]
+        self.assertNotIn("AIzaSyTestFakeKey123456789", gem_res.provider_error_detail)  # type: ignore[arg-type]
+
+        joined_logs = "\n".join(cm.output)
+        self.assertNotIn(FAKE_API_KEY, joined_logs)
+        self.assertNotIn("AIzaSyTestFakeKey123456789", joined_logs)
+        self.assertNotIn("x-goog-api-key", joined_logs.lower())
+        self.assertNotIn("PRIVATE_USER_PROMPT_TOKEN", joined_logs)
+
+        resolved = resolve_ai_response(
+            reading=reading,
+            confidence_result=confidence,
+            risk_result=risk,
+            activity="running",
+            deterministic_decision="CAUTION",
+            gemini_result=gem_res,
+            user_question="PRIVATE_USER_PROMPT_TOKEN",
+        )
+        self.assertEqual(resolved.status, "http_error")
+        self.assertEqual(resolved.provider, "deterministic_fallback")
+        self.assertTrue(resolved.fallback_used)
+        self.assertFalse(resolved.can_override_decision)
+        self.assertEqual(resolved.http_status, 503)
+        self.assertEqual(resolved.attempts, 3)
+        self.assertEqual(resolved.provider_request_id, "req-3")
+        self.assertEqual(confidence.to_dict(), conf_before)
+        self.assertEqual(risk.to_dict(), risk_before)
+
+    def test_permanent_400_401_403_404_are_not_retried(self) -> None:
+        reading, confidence, risk = _sample_inputs()
+        for code in (400, 401, 403, 404):
+            with self.subTest(http_code=code):
+                sleeps: list[float] = []
+                opener = _SequenceOpener([_make_http_error(code, reason=f"HTTP {code}")])
+                with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+                    res = generate_gemini_explanation(
+                        reading=reading,
+                        confidence_result=confidence,
+                        risk_result=risk,
+                        activity="running",
+                        deterministic_decision="GO",
+                        http_opener=opener,
+                        sleeper=sleeps.append,
+                    )
+                self.assertEqual(res.status, "http_error")
+                self.assertEqual(res.http_status, code)
+                self.assertEqual(res.attempt_count, 1)
+                self.assertEqual(len(opener.calls), 1)
+                self.assertEqual(sleeps, [])
+                self.assertFalse(res.can_override_decision)
+
+    def test_retryable_500_502_504_retry_and_succeed(self) -> None:
+        reading, confidence, risk = _sample_inputs()
+        for code in (500, 502, 504):
+            with self.subTest(http_code=code):
+                opener = _SequenceOpener(
+                    [
+                        _make_http_error(code),
+                        _envelope_bytes(json.dumps(_valid_ai_payload(""))),
+                    ]
+                )
+                with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+                    res = generate_gemini_explanation(
+                        reading=reading,
+                        confidence_result=confidence,
+                        risk_result=risk,
+                        activity="running",
+                        deterministic_decision="GO",
+                        http_opener=opener,
+                        sleeper=lambda _: None,
+                        jitter_fn=lambda _: 0.0,
+                    )
+                self.assertEqual(res.status, "ok")
+                self.assertEqual(res.attempt_count, 2)
+                self.assertEqual(len(opener.calls), 2)
+
+    def test_429_respects_retry_after_and_lambda_budget(self) -> None:
+        reading, confidence, risk = _sample_inputs()
+
+        # Case 1: Retry-After: 1 fits in budget -> wait >= 1s, succeed on attempt 2
+        sleeps_ok: list[float] = []
+        opener_ok = _SequenceOpener(
+            [
+                _make_http_error(429, headers={"Retry-After": "1"}),
+                _envelope_bytes(json.dumps(_valid_ai_payload(""))),
+            ]
+        )
+        with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+            res_ok = generate_gemini_explanation(
+                reading=reading,
+                confidence_result=confidence,
+                risk_result=risk,
+                activity="running",
+                deterministic_decision="GO",
+                total_budget_seconds=10.0,
+                http_opener=opener_ok,
+                sleeper=sleeps_ok.append,
+                jitter_fn=lambda _: 0.0,
+            )
+        self.assertEqual(res_ok.status, "ok")
+        self.assertEqual(res_ok.attempt_count, 2)
+        self.assertEqual(sleeps_ok, [1.0])
+
+        # Case 2: Retry-After: 120 exceeds remaining Lambda budget -> do not sleep or retry
+        sleeps_over: list[float] = []
+        opener_over = _SequenceOpener(
+            [_make_http_error(429, headers={"Retry-After": "120"})]
+        )
+        with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+            res_over = generate_gemini_explanation(
+                reading=reading,
+                confidence_result=confidence,
+                risk_result=risk,
+                activity="running",
+                deterministic_decision="GO",
+                remaining_budget_seconds=8.0,
+                http_opener=opener_over,
+                sleeper=sleeps_over.append,
+            )
+        self.assertEqual(res_over.status, "http_error")
+        self.assertEqual(res_over.http_status, 429)
+        self.assertEqual(res_over.attempt_count, 1)
+        self.assertEqual(sleeps_over, [])
+
+        # Case 3: Unparseable Retry-After on 429 -> do not guess or retry
+        sleeps_bad: list[float] = []
+        opener_bad = _SequenceOpener(
+            [_make_http_error(429, headers={"Retry-After": "not-a-date"})]
+        )
+        with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+            res_bad = generate_gemini_explanation(
+                reading=reading,
+                confidence_result=confidence,
+                risk_result=risk,
+                activity="running",
+                deterministic_decision="GO",
+                http_opener=opener_bad,
+                sleeper=sleeps_bad.append,
+            )
+        self.assertEqual(res_bad.status, "http_error")
+        self.assertEqual(res_bad.attempt_count, 1)
+        self.assertEqual(sleeps_bad, [])
+
+    def test_timeout_capped_to_remaining_budget(self) -> None:
+        reading, confidence, risk = _sample_inputs()
+        opener = _SequenceOpener([_envelope_bytes(json.dumps(_valid_ai_payload("")))])
+        with patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_API_KEY}, clear=False):
+            res = generate_gemini_explanation(
+                reading=reading,
+                confidence_result=confidence,
+                risk_result=risk,
+                activity="running",
+                deterministic_decision="GO",
+                timeout_seconds=12.0,
+                remaining_budget_seconds=5.5,
+                http_opener=opener,
+            )
+        self.assertEqual(res.status, "ok")
+        self.assertLessEqual(opener.calls[0][1], 5.5)
 
 
 if __name__ == "__main__":

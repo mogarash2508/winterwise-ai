@@ -127,6 +127,10 @@ class ResolvedAIResponse:
     fallback_used: bool = False
     error_code: str | None = None
     error_message: str | None = None
+    http_status: int | None = None
+    attempts: int | None = None
+    total_duration_ms: int | None = None
+    provider_request_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable representation of the ``ai`` object."""
@@ -147,6 +151,14 @@ class ResolvedAIResponse:
             payload["errorCode"] = self.error_code
         if self.error_message is not None:
             payload["errorMessage"] = self.error_message
+        if self.http_status is not None:
+            payload["httpStatus"] = self.http_status
+        if self.attempts is not None:
+            payload["attempts"] = self.attempts
+        if self.total_duration_ms is not None:
+            payload["totalDurationMs"] = self.total_duration_ms
+        if self.provider_request_id is not None:
+            payload["providerRequestId"] = self.provider_request_id
         return payload
 
 
@@ -526,6 +538,9 @@ def resolve_ai_response(
             answer=content.answer_to_user,
             can_override_decision=False,
             fallback_used=False,
+            attempts=gemini_result.attempt_count,
+            total_duration_ms=gemini_result.total_duration_ms,
+            provider_request_id=gemini_result.provider_request_id,
         )
 
     # Defensive check: status == "ok" with missing or invalid content object.
@@ -564,4 +579,8 @@ def resolve_ai_response(
         fallback_used=True,
         error_code=error_code,
         error_message=safe_message,
+        http_status=gemini_result.http_status,
+        attempts=gemini_result.attempt_count,
+        total_duration_ms=gemini_result.total_duration_ms,
+        provider_request_id=gemini_result.provider_request_id,
     )

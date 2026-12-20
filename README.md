@@ -4,6 +4,10 @@
 
 All scores and final decisions are computed deterministically in Python. Google Gemini provides natural-language explanations and Q&A only and can never override deterministic decisions (`canOverrideDecision: false`).
 
+> **Provisional MVP Disclaimer:** Winter Risk Score, Clear Air Window Confidence Score, and activity risk profiles are **provisional MVP heuristics**, not officially validated meteorological, occupational safety, or medical ratings. Both scores explicitly emit provisional flags in the API response:
+> - `scores.winterRisk.provisional = true`
+> - `scores.confidence.provisional = true`
+
 ---
 
 ## Live Production URLs (`ap-south-1`)
@@ -11,7 +15,8 @@ All scores and final decisions are computed deterministically in Python. Google 
 | Surface | Live URL | Branch / Notes | Status |
 | --- | --- | --- | :---: |
 | **Production Frontend (AWS Amplify)** | https://winterwise-ai.amplify.app | `feature/akchithbalaji-frontend` | **LIVE** |
-| **AnalyzeActivity Lambda Function URL** | https://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws | `POST` JSON · CORS allows exactly `http://localhost:5173` and `https://winterwise-ai.amplify.app` | **LIVE** |
+| **Preview Frontend (AWS Amplify)** | https://preview-5vic--winterwise-ai.amplify.app | Preview environment undergoing end-to-end testing *(not production)* | **PREVIEW** |
+| **AnalyzeActivity Lambda Function URL** | https://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws | `POST` JSON · CORS allows exactly `http://localhost:5173`, `https://winterwise-ai.amplify.app`, and `https://preview-5vic--winterwise-ai.amplify.app` | **LIVE** |
 
 ---
 
@@ -36,8 +41,8 @@ All scores and final decisions are computed deterministically in Python. Google 
 | **AWS Lambda #2** | `AnalyzeActivity` | **LIVE** | Live-verified on commit `b7bee0a` (`backend/analyze/`). Computes Confidence (`60+30+10`), Winter Risk (`0–100`, 13 activity profiles), decision, and supports in-memory `simulateStale` (`−360` min AQ only) |
 | **Google Gemini API** | `v1beta` REST | **LIVE** | Explanation-only JSON + optional Q&A with deterministic Python fallback (`canOverrideDecision: false`) |
 | **Lambda Function URL** | `https://w444z7mxvdorokzszayyeadxom0cmbwf.lambda-url.ap-south-1.on.aws` | **LIVE** | Public `POST` JSON endpoint; sole owner of CORS & `OPTIONS` preflight |
-| **CORS Policy** | Function URL CORS | **LIVE** | Permits **exactly** `http://localhost:5173` and `https://winterwise-ai.amplify.app` |
-| **AWS Amplify Hosting** | `https://winterwise-ai.amplify.app` | **LIVE** | Production React/Vite/Tailwind build deployed from branch `feature/akchithbalaji-frontend` |
+| **CORS Policy** | Function URL CORS | **LIVE** | Permits **exactly** three origins: `http://localhost:5173`, `https://winterwise-ai.amplify.app`, and `https://preview-5vic--winterwise-ai.amplify.app` *(preview environment undergoing end-to-end testing)* |
+| **AWS Amplify Hosting** | `https://winterwise-ai.amplify.app` | **LIVE** | Production React/Vite/Tailwind build deployed from branch `feature/akchithbalaji-frontend` *(separate preview environment: `https://preview-5vic--winterwise-ai.amplify.app`, undergoing end-to-end testing)* |
 
 ---
 
@@ -88,7 +93,7 @@ All five synthetic fixtures follow the exact **28-attribute** schema written by 
   - `39` → `LOW` → `CAUTION` (`confidence_below_go_threshold`)
   - `40` → `MODERATE` → `GO` (when Winter Risk is `LOW` and other deterministic checks pass)
   - `41` → `MODERATE` → normal decision evaluation applies
-- **Full backend test suite:** `157/157` unit & integration tests passing.
+- **Full backend test suite:** `157/157` passing on deployed commit `b7bee0a`; **`164/164`** passing in the updated local source (adds explicit confidence boundary `76`, integration-level `provisional: true` / raw US AQI passthrough assertions, and bounded Gemini retry / fallback / budget tests — *not yet deployed to AWS*).
 
 ---
 
@@ -97,7 +102,7 @@ All five synthetic fixtures follow the exact **28-attribute** schema written by 
 | Path | Description |
 | --- | --- |
 | `backend/ingest/` | AWS Lambda #1 (`IngestWinterData`) — Open-Meteo ingestion to DynamoDB |
-| `backend/analyze/` | AWS Lambda #2 (`AnalyzeActivity`) — normalizer, engines, Gemini client, fallback, and 157 unit tests |
+| `backend/analyze/` | AWS Lambda #2 (`AnalyzeActivity`) — normalizer, engines, Gemini client, fallback, and 164 local unit & integration tests (`157` on deployed `b7bee0a`; retry changes not yet deployed) |
 | `frontend/` | Frontend workspace placeholder (live Amplify build deploys from `feature/akchithbalaji-frontend`) |
 | `docs/` | Project documentation directory |
 | `WINTERWISE_ARCHITECTURE.png` | High-resolution (`3200×1800`) production AWS architecture diagram |

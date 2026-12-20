@@ -22,6 +22,7 @@ from decimal import Decimal, ROUND_HALF_UP
 import json
 from typing import Any
 
+import config
 from engine import (
     ConfidenceResult,
     FinalDecisionResult,
@@ -285,6 +286,21 @@ def _build_api_response_body(
     }
 
 
+def _extract_remaining_gemini_budget_seconds(context: Any) -> float | None:
+    """Compute remaining Lambda time available for Gemini calls, reserving safety margin."""
+    get_remaining = getattr(context, "get_remaining_time_in_millis", None)
+    if not callable(get_remaining):
+        return None
+    try:
+        remaining_ms = get_remaining()
+    except Exception:
+        return None
+    if isinstance(remaining_ms, bool) or not isinstance(remaining_ms, (int, float)):
+        return None
+    remaining_s = (float(remaining_ms) / 1000.0) - config.GEMINI_LAMBDA_SAFETY_MARGIN_SECONDS
+    return max(0.0, remaining_s)
+
+
 def handle_analyze_request(
     event: dict[str, Any] | None,
     context: Any = None,
@@ -344,6 +360,7 @@ def handle_analyze_request(
             activity=validated.activity,
             deterministic_decision=final_decision.status,
             user_question=validated.user_question,
+            remaining_budget_seconds=_extract_remaining_gemini_budget_seconds(context),
             http_opener=http_opener,
         )
         resolved_ai = resolve_ai_response(
